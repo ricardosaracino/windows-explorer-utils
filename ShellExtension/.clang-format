@@ -1,0 +1,8 @@
+BasedOnStyle: Microsoft
+AccessModifierOffset: -4
+AlignAfterOpenBracket: DontAlign
+BreakBeforeBraces: Attach
+InsertBraces: true
+PointerAlignment: Left
+SortIncludes: Never
+LineEnding: LF

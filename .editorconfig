@@ -1,0 +1,51 @@
+root = true
+
+[*.{appxmanifest,cpp,cs,csproj,def,json,md,ps1,rd.xml,sln,wapproj,xaml}]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{cpp,cs,def,ps1,sln,xaml}]
+indent_size = 4
+
+[*.{appxmanifest,csproj,json,rd.xml,wapproj}]
+indent_size = 2
+
+# The app's C# sources live at the project root. Keep the test projects' own spacing.
+[/*.cs]
+csharp_prefer_braces = true:warning
+csharp_new_line_before_open_brace = none
+csharp_new_line_before_else = false
+csharp_new_line_before_catch = false
+csharp_new_line_before_finally = false
+csharp_indent_braces = false
+csharp_indent_block_contents = true
+csharp_preserve_single_line_statements = false
+csharp_space_after_keywords_in_control_flow_statements = true
+csharp_space_around_binary_operators = before_and_after
+csharp_space_after_comma = true
+csharp_space_before_comma = false
+
+# Keep the opening blank lines used in UploadPrivacy.cs.
+resharper_csharp_remove_blank_lines_near_braces_in_declarations = false
+resharper_csharp_remove_blank_lines_near_braces_in_code = false
+resharper_csharp_keep_blank_lines_in_declarations = 1
+resharper_csharp_keep_blank_lines_in_code = 1
+resharper_csharp_blank_lines_before_block_statements = 1
+resharper_csharp_blank_lines_after_block_statements = 1
+resharper_csharp_blank_lines_before_control_transfer_statements = 1
+
+# Two trailing spaces can mark a hard line break in Markdown.
+[*.md]
+max_line_length = off
+trim_trailing_whitespace = false
+
+# Leave the checksummed download bundle as built.
+[releases/latest/download/**]
+charset = unset
+end_of_line = unset
+indent_style = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset

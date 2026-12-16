@@ -1,0 +1,4 @@
+LIBRARY "ExplorerUtils.Shell.dll"
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

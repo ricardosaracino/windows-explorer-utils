@@ -1,0 +1,21 @@
+# Match .editorconfig when checking out source and docs on Windows.
+.clang-format text eol=lf
+.editorconfig text eol=lf
+.gitattributes text eol=lf
+.prettierignore text eol=lf
+.prettierrc text eol=lf
+*.appxmanifest text eol=lf
+*.cpp text eol=lf
+*.cs text eol=lf
+*.csproj text eol=lf
+*.def text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.ps1 text eol=lf
+*.rd.xml text eol=lf
+*.sln text eol=lf
+*.wapproj text eol=lf
+*.xaml text eol=lf
+
+# Keep release files byte-for-byte intact so checkout preserves their checksums.
+releases/latest/download/** -text !eol
