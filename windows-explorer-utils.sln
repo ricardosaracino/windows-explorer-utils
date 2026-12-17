@@ -2,11 +2,11 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ExplorerUtils", "ExplorerUtils.csproj", "{FD7192D9-FD8D-4807-B046-ECE917F20AE6}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "windows-explorer-utils", "windows-explorer-utils.csproj", "{FD7192D9-FD8D-4807-B046-ECE917F20AE6}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{0AB3BF05-4346-4AA6-1389-037BE0695223}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ExplorerUtils.Tests", "tests\ExplorerUtils.Tests.csproj", "{6698B4AC-29E7-4C95-B104-F84230FC7803}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "windows-explorer-utils.Tests", "tests\windows-explorer-utils.Tests.csproj", "{6698B4AC-29E7-4C95-B104-F84230FC7803}"
 EndProject
 Global
     GlobalSection(SolutionConfigurationPlatforms) = preSolution

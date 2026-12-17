@@ -2,11 +2,9 @@
 
 Rename files by date, move files out of nested folders, and remove empty subdirectories from the main Windows 11 context menu. Explorer Utils runs on demand and shows progress in a native Windows dialog.
 
-[Install from source](#install-from-source) · [Rename formats](#rename-formats) · [Undo](#undo) · [MIT license](LICENSE)
+[Install from source](#install-from-source) · [Rename formats](#rename-formats) · [Undo](#undo) · [Store build](#microsoft-store-build) · [Privacy](PRIVACY.md) · [MIT license](LICENSE)
 
-| Right-click a file                                       | Right-click a folder and open Explorer Utils                                                            |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| ![Explorer Utils above Show more options](docs/menu.png) | ![Folder commands grouped by creation time, modified time, folder actions, and undo](docs/commands.png) |
+![Explorer Utils in Windows 11, with the file context menu, folder commands, and rename progress dialog shown side by side](docs/windows-explorer-utils.png)
 
 ## Install from source
 
@@ -26,6 +24,8 @@ The installer builds into `bin\Package`, copies the app to `%LOCALAPPDATA%\Progr
 
 **Commands start immediately.** Try them on a folder of sample files first.
 
+See the [file context menu](docs/menu.png) and the [full folder command list](docs/commands.png).
+
 | Where you right-click       | What a rename affects                       | Move and cleanup |
 | --------------------------- | ------------------------------------------- | ---------------- |
 | One or more files           | Only the selected files                     | Hidden           |
@@ -37,7 +37,7 @@ Renaming leaves folder names unchanged. Explorer Utils skips hidden and system i
 
 ### Rename formats
 
-The first four rename commands use **creation time**. The next four use **last modified time**. Both groups use local time and preserve file extensions.
+Each format works with **creation time** or **last modified time**. All six commands use local time and preserve file extensions.
 
 For example, take `Pictures\Summer Vacation.jpg` with a timestamp of December 10, 2026 at 05:13:00.1234.
 
@@ -45,14 +45,13 @@ For example, take `Pictures\Summer Vacation.jpg` with a timestamp of December 10
 | ------------------------- | --------------------------- |
 | First word + timestamp    | `Summer 261210051300.jpg`   |
 | Parent folder + timestamp | `Pictures 261210051300.jpg` |
-| Full timestamp            | `202612100513001234.jpg`    |
-| Date + random             | `20261210-a8b2c91f.jpg`     |
+| Timestamp                 | `202612100513001234.jpg`    |
 
-The first word ends at the first space. The parent folder is the file’s immediate containing folder. Random suffixes use eight hexadecimal characters from a new GUID.
+The first word ends at the first space. The parent folder is the file’s immediate containing folder. If a name is taken, Explorer Utils adds a number before the extension, such as `Summer 261210051300 (1).jpg`.
 
 ### Organize a folder
 
-**Move files to current folder** brings files from all subfolders into the selected or open folder. Files already at the top level stay in place. If a name is taken, moves and renames add a number before the extension, such as `Photo (1).jpg` or `Photo (2).jpg`.
+**Move files to current folder** brings files from all subfolders into the selected or open folder. Files already at the top level stay in place. Moves use the same numbering for duplicate names, such as `Photo (1).jpg` or `Photo (2).jpg`.
 
 **Remove empty subdirectories** checks the deepest folders first. It preserves the starting folder and any folder that still contains something, including hidden files. You can run this after a move to remove the empty folder structure.
 
@@ -71,7 +70,7 @@ Explorer Utils keeps its own history of up to ten nonempty batches in `%LOCALAPP
 
 Undo works in reverse order and recreates missing folders with inherited permissions. It skips files whose size or modification time changed and refuses to overwrite occupied paths. Resolve the conflict and run **Undo last operation** again to retry skipped entries. If Explorer already restored a file, Explorer Utils recognizes it when the path and metadata match.
 
-## Uninstall
+## Uninstall a source build
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Uninstall.ps1
@@ -81,7 +80,7 @@ This removes the menu registration and preserves the installed files and undo hi
 
 ## Development
 
-Open [ExplorerUtils.sln](ExplorerUtils.sln) in Rider or Visual Studio. The [C++ shell extension](ShellExtension/ExplorerCommand.cpp) implements [IExplorerCommand](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/integrate-packaged-app-with-file-explorer) and passes selected paths to the C# Windows Forms app. Explorer supports [one level of subcommands](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-iexplorercommand-enumsubcommands), so dividers group the commands in a single flyout.
+Open [windows-explorer-utils.sln](windows-explorer-utils.sln) in Rider or Visual Studio. The [C++ shell extension](ShellExtension/ExplorerCommand.cpp) implements [IExplorerCommand](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/integrate-packaged-app-with-file-explorer) and passes selected paths to the C# Windows Forms app. Explorer supports [one level of subcommands](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-iexplorercommand-enumsubcommands), so dividers group the commands in a single flyout.
 
 The app queues each rename or move batch through [IFileOperation](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifileoperation-setoperationflags). The package runs as the current user with file-system write virtualization disabled so the app and Explorer see the same AppData paths.
 
@@ -89,17 +88,33 @@ To build without installing, run `Build.ps1`. To register an existing build, run
 
 ### Checks
 
-Linting requires clang-format and either Prettier or Node.js with npm. The lint script also runs `dotnet format` and builds the solution with warnings treated as errors.
+Run these checks from the repository root. If clang-format is missing from your path, look for it under `VC\Tools\Llvm\x64\bin` in your Visual Studio installation. The second command uses Node.js and npm. With Prettier installed, you can run `prettier --check .` instead.
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Lint.ps1
-dotnet run --project .\tests\ExplorerUtils.Tests.csproj -c Release
+clang-format --dry-run --Werror ShellExtension/ExplorerCommand.cpp
+npx.cmd --yes prettier@3.10.1 --check .
+dotnet format windows-explorer-utils.sln --verify-no-changes
+dotnet build windows-explorer-utils.sln -c Release --no-restore -warnaserror
+dotnet run --project .\tests\windows-explorer-utils.Tests.csproj -c Release
 ```
 
-The tests run real shell operations in disposable folders with isolated history and Explorer undo recording disabled. They cover all eight rename commands, collisions, selection scope, traversal, moves, cleanup, and undo retries.
+The tests run real shell operations in disposable folders with isolated history and Explorer undo recording disabled. They cover all six rename commands, collisions, selection scope, traversal, moves, cleanup, and undo retries.
+
+## Microsoft Store build
+
+The [Store packaging tool](Packaging/Program.cs) bundles the .NET 10 Windows Desktop runtime for Windows 11 x64. It uses the same Explorer commands and artwork as the source install. The tool builds separately so the local app and tests still work with the .NET 9 SDK. Building the package leaves the local Explorer registration unchanged.
+
+With the .NET 10 SDK and Windows SDK packaging tools installed, check the tool's formatting and run a preview without a Store reservation.
+
+```powershell
+dotnet format .\Packaging\Store.csproj --verify-no-changes
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build-Store.ps1 -Preview
+```
+
+For a release, follow the [submission guide](docs/store/SUBMISSION.md) to configure the reserved identity and build a verified `.msixupload`. The guide includes the [listing copy](docs/store/LISTING.md), screenshot, and certification steps.
 
 ## Credits and license
 
-Explorer Utils adapts [windows-file-utils](https://github.com/ricardosaracino/windows-file-utils) for the Windows 11 context menu. The original PowerShell utility keeps its own installation and undo history. The EditorConfig, Prettier, and clang-format settings come from [snapcopy-explorer](https://github.com/ricardosaracino/snapcopy-explorer).
+Explorer Utils adapts [windows-file-utils](https://github.com/ricardosaracino/windows-file-utils) for the Windows 11 context menu. The original PowerShell utility keeps its own installation and undo history. The EditorConfig, Prettier, and clang-format settings come from [snap-copy-windows](https://github.com/ricardosaracino/snap-copy-windows).
 
 Copyright © 2026 Ricardo Saracino. Licensed under the [MIT License](LICENSE).

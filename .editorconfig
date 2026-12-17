@@ -1,6 +1,6 @@
 root = true
 
-[*.{appxmanifest,cpp,cs,csproj,def,json,md,ps1,rd.xml,sln,wapproj,xaml}]
+[*.{appxmanifest,cpp,cs,csproj,def,json,md,props,ps1,rd.xml,sln,wapproj,xaml}]
 charset = utf-8
 end_of_line = lf
 indent_style = space
@@ -10,11 +10,11 @@ trim_trailing_whitespace = true
 [*.{cpp,cs,def,ps1,sln,xaml}]
 indent_size = 4
 
-[*.{appxmanifest,csproj,json,rd.xml,wapproj}]
+[*.{appxmanifest,csproj,json,props,rd.xml,wapproj}]
 indent_size = 2
 
-# The app's C# sources live at the project root. Keep the test projects' own spacing.
-[/*.cs]
+# Apply the same style to the app and Store tool. Keep the tests' own spacing.
+[/{*.cs,Packaging/*.cs}]
 csharp_prefer_braces = true:warning
 csharp_new_line_before_open_brace = none
 csharp_new_line_before_else = false
@@ -28,7 +28,7 @@ csharp_space_around_binary_operators = before_and_after
 csharp_space_after_comma = true
 csharp_space_before_comma = false
 
-# Keep the opening blank lines used in UploadPrivacy.cs.
+# Preserve blank lines inside declarations and around blocks in Rider.
 resharper_csharp_remove_blank_lines_near_braces_in_declarations = false
 resharper_csharp_remove_blank_lines_near_braces_in_code = false
 resharper_csharp_keep_blank_lines_in_declarations = 1

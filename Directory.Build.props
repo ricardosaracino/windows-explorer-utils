@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <!-- Keep the original SDK 9 developer workflow. Store builds always target .NET 10 LTS. -->
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(StoreBuild)' == 'true'">net10.0-windows</TargetFramework>
+  </PropertyGroup>
+</Project>

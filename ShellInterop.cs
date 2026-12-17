@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 namespace ExplorerUtils;
 
 internal static class ShellInterop {
+
     internal const uint Silent = 0x0004;
     internal const uint RenameOnCollision = 0x0008;
     internal const uint AllowUndo = 0x0040;
@@ -17,12 +18,14 @@ internal static class ShellInterop {
     private static extern void SHChangeNotify(int eventId, uint flags, string path, nint unused);
 
     public static IShellItem Item(string path) {
+
         SHCreateItemFromParsingName(path, 0, typeof(IShellItem).GUID, out var item);
 
         return item;
     }
 
     public static void Refresh(string folder) {
+
         // SHCNE_UPDATEDIR, SHCNF_PATHW | SHCNF_FLUSHNOWAIT
         SHChangeNotify(0x1000, 0x2005, folder, 0);
     }
@@ -34,6 +37,7 @@ internal class FileOperation;
 
 [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IShellItem {
+
     void BindToHandler(nint context, in Guid handler, in Guid id, out nint result);
     void GetParent(out IShellItem parent);
     void GetDisplayName(uint format, [MarshalAs(UnmanagedType.LPWStr)] out string name);
@@ -41,6 +45,7 @@ internal interface IShellItem {
 
 [ComImport, Guid("947aab5f-0a5c-4c13-b4d6-4bf7836fc9f8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IFileOperation {
+
     void Advise(IFileOperationProgressSink sink, out uint cookie);
     void Unadvise(uint cookie);
     void SetOperationFlags(uint flags);
@@ -65,6 +70,7 @@ internal interface IFileOperation {
 
 [ComVisible(true), Guid("04b0f1a7-9490-44bc-96e1-4296a31252e2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 public interface IFileOperationProgressSink {
+
     void StartOperations();
     void FinishOperations(int result);
     void PreRenameItem(uint flags, nint item, nint name);

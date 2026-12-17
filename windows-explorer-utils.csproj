@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>Assets\ExplorerUtils.ico</ApplicationIcon>
+    <AssemblyName>ExplorerUtils</AssemblyName>
+    <RootNamespace>ExplorerUtils</RootNamespace>
+    <Product>Explorer Utils</Product>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="tests\**;Packaging\**" />
+    <InternalsVisibleTo Include="ExplorerUtils.Tests" />
+    <Content Include="Assets\Square44x44Logo.png;Assets\Square150x150Logo.png;Assets\StoreLogo.png"
+             CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Package.appxmanifest" TargetPath="AppxManifest.xml" CopyToPublishDirectory="PreserveNewest"
+             Condition="'$(StoreBuild)' != 'true'" />
+    <Content Include="LICENSE" TargetPath="LICENSE.txt" CopyToPublishDirectory="PreserveNewest"
+             Condition="'$(StoreBuild)' == 'true'" />
+  </ItemGroup>
+
+  <!-- Use the runtime packs selected by the SDK for this publish. -->
+  <Target Name="PublishRuntimeLicenses" AfterTargets="Publish" Condition="'$(StoreBuild)' == 'true' and '$(SelfContained)' == 'true'">
+    <ItemGroup>
+      <StoreRuntime Include="@(ResolvedRuntimePack)"
+                    Condition="'%(FrameworkName)' == 'Microsoft.NETCore.App' or '%(FrameworkName)' == 'Microsoft.WindowsDesktop.App'" />
+      <RuntimeNotice Include="%(StoreRuntime.PackageDirectory)\LICENSE*;%(StoreRuntime.PackageDirectory)\THIRD-PARTY-NOTICES.*">
+        <Framework>%(StoreRuntime.FrameworkName)</Framework>
+      </RuntimeNotice>
+    </ItemGroup>
+    <Copy SourceFiles="@(RuntimeNotice)" DestinationFolder="$(PublishDir)Licenses\%(RuntimeNotice.Framework)" />
+  </Target>
+</Project>

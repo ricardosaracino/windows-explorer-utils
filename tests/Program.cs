@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using ExplorerUtils;
 
 internal static class Program
@@ -70,23 +69,29 @@ internal static class Program
             (FileAction.CreatedFirst, "Summer 210203040506"),
             (FileAction.CreatedParent, "Pictures 210203040506"),
             (FileAction.CreatedFull, "202102030405061234"),
-            (FileAction.CreatedRand, "20210203-[a-f0-9]{8}"),
             (FileAction.ModifiedFirst, "Summer 250607080910"),
             (FileAction.ModifiedParent, "Pictures 250607080910"),
-            (FileAction.ModifiedFull, "202506070809105678"),
-            (FileAction.ModifiedRand, "20250607-[a-f0-9]{8}")
+            (FileAction.ModifiedFull, "202506070809105678")
         })
         {
             Run(action, original);
             string target = Directory.GetFiles(pictures, "*.jpg").Single();
-            Check(Regex.IsMatch(Path.GetFileName(target), "^" + expected + @"\.jpg$"), $"Unexpected target {target}.");
+            Check(Path.GetFileName(target) == $"{expected}.jpg", $"Unexpected target {target}.");
             Check(Updates[0].Description.Contains(Path.GetFileName(original)) &&
                 Updates[0].Description.Contains(Path.GetFileName(target)), "Missing live rename detail.");
             Check(File.ReadAllText(unrelated) == "other", "A file outside the selection changed.");
             Run(FileAction.Undo);
             Check(File.ReadAllText(original) == "photo", "Undo failed.");
+
+            File.WriteAllText(target, "existing");
+            Run(action, original);
+            string numbered = Path.Combine(pictures, $"{expected} (1).jpg");
+            Check(File.ReadAllText(numbered) == "photo" && File.ReadAllText(target) == "existing",
+                $"{action} did not preserve both files on collision.");
+            Run(FileAction.Undo);
+            File.Delete(target);
         }
-        Console.WriteLine("PASS  All eight date formats, explicit file scope, progress text, Unicode and undo");
+        Console.WriteLine("PASS  All six rename commands, collisions, explicit file scope, progress text, Unicode and undo");
     }
 
     private static void DuplicateNames()

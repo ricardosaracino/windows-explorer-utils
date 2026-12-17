@@ -3,6 +3,7 @@
 bin/
 obj/
 AppPackages/
+Packaging/StoreConfig.json
 *.user
 *.pfx
 *.key
