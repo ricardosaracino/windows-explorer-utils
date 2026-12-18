@@ -1,10 +1,10 @@
 # Explorer Utils
 
-Rename files by date, move files out of nested folders, and remove empty subdirectories from the main Windows 11 context menu. Explorer Utils runs on demand and shows progress in a native Windows dialog.
+Rename files by date, send duplicate copies to the Recycle Bin, move files out of nested folders, and remove empty subdirectories from the main Windows 11 context menu. Explorer Utils runs on demand and shows progress in a native Windows dialog.
 
-[Install from source](#install-from-source) · [Rename formats](#rename-formats) · [Undo](#undo) · [Store build](#microsoft-store-build) · [Privacy](PRIVACY.md) · [MIT license](LICENSE)
+[Install from source](#install-from-source) · [Rename formats](#rename-formats) · [Duplicates](#remove-duplicates) · [Undo](#undo) · [Store build](#microsoft-store-build) · [Privacy](PRIVACY.md) · [MIT license](LICENSE)
 
-![Explorer Utils in Windows 11, with the file context menu, folder commands, and rename progress dialog shown side by side](docs/windows-explorer-utils.png)
+![Explorer Utils folder commands alongside a rename in progress and the duplicate count at the end of a scan](docs/windows-explorer-utils.png)
 
 ## Install from source
 
@@ -22,32 +22,57 @@ The installer builds into `bin\Package`, copies the app to `%LOCALAPPDATA%\Progr
 
 ## Choose what to change
 
-**Commands start immediately.** Try them on a folder of sample files first.
+**Duplicate removal asks for confirmation.** Renaming, moving, cleanup and undo start immediately. Try them on a folder of sample files first.
 
-See the [file context menu](docs/menu.png) and the [full folder command list](docs/commands.png).
+See the [file context menu](docs/menu.png) and an [example of the folder menu](docs/commands.png).
 
-| Where you right-click       | What a rename affects                       | Move and cleanup |
-| --------------------------- | ------------------------------------------- | ---------------- |
-| One or more files           | Only the selected files                     | Hidden           |
-| One folder                  | Files in that folder and its subfolders     | Available        |
-| Multiple folders            | Files throughout each selected folder tree  | Hidden           |
-| Empty space inside a folder | Files in the open folder and its subfolders | Available        |
+| Where you right-click       | What a rename affects                       | Duplicates, move and cleanup |
+|-----------------------------|---------------------------------------------|------------------------------|
+| One or more files           | Only the selected files                     | Hidden                       |
+| One folder                  | Files in that folder and its subfolders     | Available                    |
+| Multiple folders            | Files throughout each selected folder tree  | Hidden                       |
+| Empty space inside a folder | Files in the open folder and its subfolders | Available                    |
 
-Renaming leaves folder names unchanged. Explorer Utils skips hidden and system items, symbolic links, junctions, and other reparse points. If a selection exceeds the Windows command-line limit, select fewer items at a time.
+Renaming leaves folder names unchanged. ZIP archives count as files, even when Explorer can open them like folders. Explorer Utils skips hidden and system items, symbolic links, junctions, other reparse points, and its own installation and undo history folders. If a selection exceeds the Windows command-line limit, select fewer items at a time.
 
 ### Rename formats
 
-Each format works with **creation time** or **last modified time**. All six commands use local time and preserve file extensions.
+All six commands use `yyMMddHHmmssfff` for the local **creation time** or **last modified time**. The 15-digit timestamp starts with a two-digit year and ends with three millisecond digits, including leading zeros. A time ending in `.007` produces `007`, and `.1239` produces `123`. Renaming preserves the file’s extension and timestamps.
 
-For example, take `Pictures\Summer Vacation.jpg` with a timestamp of December 10, 2026 at 05:13:00.1234.
+For example, take `Pictures\Summer Vacation.jpg` with a timestamp of December 10, 2026 at 05:13:00.123.
 
-| Format                    | Example result              |
-| ------------------------- | --------------------------- |
-| First word + timestamp    | `Summer 261210051300.jpg`   |
-| Parent folder + timestamp | `Pictures 261210051300.jpg` |
-| Timestamp                 | `202612100513001234.jpg`    |
+| Format                    | Example result                 |
+|---------------------------|--------------------------------|
+| First word + timestamp    | `Summer 261210051300123.jpg`   |
+| Parent folder + timestamp | `Pictures 261210051300123.jpg` |
+| Timestamp                 | `261210051300123.jpg`          |
 
-The first word ends at the first space. The parent folder is the file’s immediate containing folder. If a name is taken, Explorer Utils adds a number before the extension, such as `Summer 261210051300 (1).jpg`.
+The first word ends at the first space. The parent folder is the file’s immediate containing folder. If the prefix is empty, as with a parent folder at the root of a drive, the name starts with the timestamp. If a name is taken, Explorer Utils adds a number before the extension, such as `Summer 261210051300123 (1).jpg`.
+
+### Remove duplicates
+
+Right-click a folder or empty space inside it. Explorer Utils checks **only the files directly in that folder**. Files with different names or extensions can match. The command tells you which copies to remove.
+
+| Command                                  | Copy kept in each group    |
+|------------------------------------------|----------------------------|
+| Remove · Old duplicates by creation time | Latest creation time       |
+| Remove · New duplicates by creation time | Earliest creation time     |
+| Remove · Old duplicates by modified time | Latest modification time   |
+| Remove · New duplicates by modified time | Earliest modification time |
+
+For example, if three photos have identical contents, **Remove · Old duplicates by creation time** keeps the most recently created photo and counts the other two as duplicates. If timestamps tie, the first filename alphabetically wins.
+
+**Why do two identical-looking photos stay in the folder?** Explorer Utils checks the bytes in each file. Different file sizes rule out a match immediately. Two JPEGs can look alike and still differ because of compression or embedded metadata. For files of the same size, Explorer Utils computes SHA-256 hashes locally and compares matching files byte for byte. The scan excludes empty files, hard links and offline files.
+
+**Finding duplicates** shows the current filename above the progress bar and the running counts below it. **Cancel**, **Esc** or closing the window stops the scan without changing files.
+
+![Finding duplicates while checking a file, with the running count below the progress bar](docs/finding-duplicates.png)
+
+At 100%, the counts stay in the same window. With [zero duplicates](docs/no-duplicates.png), choose **Close**. When there are matches, **Cancel** has focus in both [light mode](docs/duplicates-light.png) and dark mode. Hover over **Delete** to see how much data will move to the Recycle Bin and which copy stays.
+
+![Finding duplicates at 100% with the final counts below the progress bar and Delete and Cancel buttons](docs/duplicates.png)
+
+Choose **Cancel** to leave the files alone or **Delete** to send the extra copies to the Windows Recycle Bin. Explorer Utils verifies each pair again and protects the retained file from changes while Windows recycles its duplicate. If a file has changed or Windows signals permanent deletion, the operation stops. You can [undo](#undo) copies already recycled.
 
 ### Organize a folder
 
@@ -59,14 +84,17 @@ The first word ends at the first space. The parent folder is the file’s immedi
 
 ![Progress dialog showing the original and new filenames, a progress bar, and a Dismiss button](docs/progress.png)
 
-The dialog shows the current action, percentage, and item count. **Dismiss**, **Esc**, and the close button hide the window while the operation continues. It closes automatically when the work finishes and it has been visible for at least two seconds. Errors appear separately, even if you dismissed the window. Only one batch runs at a time per user session.
+**Dismiss** hides the window while an operation continues. After you choose **Delete**, the [final Recycle Bin count](docs/recycled.png) stays visible until you close the window. Rename, move, cleanup and undo windows close automatically. Errors appear separately, even if you dismissed the window. Only one batch runs at a time per user session.
 
 ## Undo
 
-- **Ctrl+Z in File Explorer** reverses a rename or move if it is the latest action on Windows’ undo stack. Check for **Undo Rename** or **Undo Move** in the folder background menu.
-- **Explorer Utils → Undo last operation** reverses the most recent Explorer Utils batch across all folders. This also works for empty-folder cleanup. After a move followed by cleanup, use this command twice to restore the folders first and then move the files back.
+- **Explorer Utils → Undo last operation** reverses the most recent batch across all folders, including duplicate removal and empty-folder cleanup. After a move followed by cleanup, use it twice to restore the folders first and then move the files back.
+- **Ctrl+Z in File Explorer** reverses a rename, move or duplicate removal if it is the latest action on Windows’ undo stack.
+- **Recycle Bin → Restore** brings back individual copies. If Windows has removed a copy from the bin, Explorer Utils reports the missing item and drops that entry so you can undo earlier batches.
 
-Explorer Utils keeps its own history of up to ten nonempty batches in `%LOCALAPPDATA%\ExplorerUtils\History`. It records paths, file sizes, and modification times. It stores no copies of file contents.
+Explorer Utils keeps its own history of up to ten nonempty batches in `%LOCALAPPDATA%\ExplorerUtils\History`. It records paths, file sizes, and modification times. It stores no copies of file contents. If an operation stops midway, the changes that were recorded are still available to undo.
+
+Before restoring anything, Explorer Utils reads the whole batch. If an entry is incomplete or contains a relative path, Undo stops and identifies the affected record. To reach an older batch, wait for the app to close and move the affected record out of the history folder. Keep it for reference.
 
 Undo works in reverse order and recreates missing folders with inherited permissions. It skips files whose size or modification time changed and refuses to overwrite occupied paths. Resolve the conflict and run **Undo last operation** again to retry skipped entries. If Explorer already restored a file, Explorer Utils recognizes it when the path and metadata match.
 
@@ -82,32 +110,42 @@ This removes the menu registration and preserves the installed files and undo hi
 
 Open [windows-explorer-utils.sln](windows-explorer-utils.sln) in Rider or Visual Studio. The [C++ shell extension](ShellExtension/ExplorerCommand.cpp) implements [IExplorerCommand](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/integrate-packaged-app-with-file-explorer) and passes selected paths to the C# Windows Forms app. Explorer supports [one level of subcommands](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-iexplorercommand-enumsubcommands), so dividers group the commands in a single flyout.
 
-The app queues each rename or move batch through [IFileOperation](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifileoperation-setoperationflags). The package runs as the current user with file-system write virtualization disabled so the app and Explorer see the same AppData paths.
+The app queues rename, move and recycling batches through [IFileOperation](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifileoperation-setoperationflags). The shell extension assigns each command a stable ID so inserting or moving menu items preserves existing command identities. The package runs as the current user with file-system write virtualization disabled so the app and Explorer see the same AppData paths.
 
 To build without installing, run `Build.ps1`. To register an existing build, run `Install.ps1 -SkipBuild`. For a custom compiler location, set `VCToolsInstallDir` or put the MSVC version directory containing `bin\Hostx64\x64\cl.exe` in `bin\VCToolsInstallDir.txt`.
 
 ### Checks
 
-Run these checks from the repository root. If clang-format is missing from your path, look for it under `VC\Tools\Llvm\x64\bin` in your Visual Studio installation. The second command uses Node.js and npm. With Prettier installed, you can run `prettier --check .` instead.
+Run these checks from the repository root in PowerShell. If clang-format is missing from your path, look under `VC\Tools\Llvm\x64\bin` in your Visual Studio installation. The Prettier command uses Node.js and npm.
 
 ```powershell
 clang-format --dry-run --Werror ShellExtension/ExplorerCommand.cpp
 npx.cmd --yes prettier@3.10.1 --check .
-dotnet format windows-explorer-utils.sln --verify-no-changes
+dotnet restore windows-explorer-utils.sln -p:NuGetAudit=true -p:NuGetAuditMode=all
+dotnet format windows-explorer-utils.sln --verify-no-changes --no-restore
 dotnet build windows-explorer-utils.sln -c Release --no-restore -warnaserror
-dotnet run --project .\tests\windows-explorer-utils.Tests.csproj -c Release
+dotnet run --project .\tests\windows-explorer-utils.Tests.csproj -c Release --no-build
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build.ps1
 ```
 
-The tests run real shell operations in disposable folders with isolated history and Explorer undo recording disabled. They cover all six rename commands, collisions, selection scope, traversal, moves, cleanup, and undo retries.
+The console tests run real shell operations in disposable folders with isolated history and Explorer undo recording disabled. They cover the six rename commands, four duplicate rules, confirmation, cancellation, collisions, selection scope, moves, cleanup and undo retries. They also check that changed files and permanent deletion are rejected. Run the console project directly to execute these checks. `Build.ps1` compiles the native extension and publishes the development package to `bin\Package` without registering it.
+
+On a local drive with recycling enabled, use the optional integration check to recycle two disposable files, verify that an occupied path blocks a restore, and retry the undo.
+
+```powershell
+dotnet run --project .\tests\windows-explorer-utils.Tests.csproj -c Release -- --recycle-bin
+```
 
 ## Microsoft Store build
 
 The [Store packaging tool](Packaging/Program.cs) bundles the .NET 10 Windows Desktop runtime for Windows 11 x64. It uses the same Explorer commands and artwork as the source install. The tool builds separately so the local app and tests still work with the .NET 9 SDK. Building the package leaves the local Explorer registration unchanged.
 
-With the .NET 10 SDK and Windows SDK packaging tools installed, check the tool's formatting and run a preview without a Store reservation.
+With the .NET 10 SDK and Windows SDK packaging tools installed, run the tests against the Store target and build a preview without a Store reservation. The commands use the same SDK lookup as `Build-Store.ps1`.
 
 ```powershell
-dotnet format .\Packaging\Store.csproj --verify-no-changes
+$sdk = if (Test-Path .\bin\Toolchain\dotnet\dotnet.exe) { '.\bin\Toolchain\dotnet\dotnet.exe' } else { 'dotnet' }
+& $sdk format .\Packaging\Store.csproj --verify-no-changes
+& $sdk run --project .\tests\windows-explorer-utils.Tests.csproj -c Release -p:StoreBuild=true
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build-Store.ps1 -Preview
 ```
 

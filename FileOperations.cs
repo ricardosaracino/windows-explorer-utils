@@ -1,8 +1,13 @@
 namespace ExplorerUtils;
 
-internal sealed record OperationProgress(string Description, int Completed, int Total);
+internal sealed record OperationProgress(string Description, int Completed, int Total) {
+    public int DuplicatesFound { get; init; }
+}
 
 internal sealed class FileOperations(string historyFolder, Action<OperationProgress> report, bool shellUndo = true) {
+
+    public Func<DuplicateSummary, bool>? ConfirmDuplicates { get; init; }
+    public CancellationToken ScanCancellation { get; init; }
 
     private readonly HashSet<string> refresh = new(FilePlan.Paths);
     private readonly List<string> errors = [];
@@ -13,6 +18,7 @@ internal sealed class FileOperations(string historyFolder, Action<OperationProgr
     public IReadOnlyList<string> Run(FileAction action, string[] paths) {
 
         var history = new UndoHistory(historyFolder);
+        var rule = DuplicateRule.For(action);
 
         try {
 
@@ -20,28 +26,25 @@ internal sealed class FileOperations(string historyFolder, Action<OperationProgr
                 if (!history.UndoBatch(Restore)) {
                     description = "There are no operations to undo.";
                 }
+            } else if (rule is not null) {
+                var finder = new DuplicateFinder(historyFolder, report, Error, ScanCancellation);
+                var scan = finder.Scan(rule, paths);
+                ScanCancellation.ThrowIfCancellationRequested();
+                var confirmed = ConfirmDuplicates?.Invoke(scan.Summary) == true;
+
+                if (confirmed && scan.Changes.Count > 0 && !ScanCancellation.IsCancellationRequested) {
+                    ApplyBatch(action, scan.Changes, history);
+                } else {
+                    description = scan.Changes.Count == 0 ? "No duplicate files found." : "No files were changed.";
+                }
             } else {
                 var changes = new FilePlan(action, historyFolder, Error).Build(paths);
-                total = changes.Count;
-
-                if (total == 0) {
-                    description = "No changes needed.";
-                } else {
-                    history.RecordBatch(record => {
-
-                        if (action == FileAction.Clean) {
-                            Clean(changes, record);
-                        } else {
-                            ShellBatch.Execute(changes, shellUndo, Start, change => {
-
-                                record(change);
-                                Changed(change);
-                                completed++;
-                            }, Error);
-                        }
-                    });
-                }
+                ApplyBatch(action, changes, history);
             }
+
+        } catch (OperationCanceledException) when (ScanCancellation.IsCancellationRequested) {
+
+            description = "Scan cancelled. No files were changed.";
 
         } catch (Exception ex) {
 
@@ -49,16 +52,47 @@ internal sealed class FileOperations(string historyFolder, Action<OperationProgr
 
         } finally {
 
-            report(new(description, completed, total));
+            if (total > 0 && rule is not null) {
+                description = total == 1 && completed == 1
+                    ? "Sent 1 duplicate file to the Recycle Bin."
+                    : $"Sent {completed:N0} of {total:N0} duplicates to the Recycle Bin.";
+            }
 
-            foreach (string folder in refresh) {
-                if (Directory.Exists(folder)) {
-                    ShellInterop.Refresh(folder);
-                }
+            report(new OperationProgress(description, completed, total));
+
+            foreach (var folder in refresh.Where(Directory.Exists)) {
+                ShellInterop.Refresh(folder);
             }
         }
 
         return errors;
+    }
+
+    private void ApplyBatch(FileAction action, List<Change> changes, UndoHistory history) {
+
+        total = changes.Count;
+
+        if (total == 0) {
+            description = "No changes needed.";
+
+            return;
+        }
+
+        history.RecordBatch(record => {
+
+            if (action == FileAction.Clean) {
+                Clean(changes, record);
+
+                return;
+            }
+
+            ShellBatch.Execute(changes, shellUndo, Start, change => {
+
+                record(change);
+                Changed(change);
+                completed++;
+            }, Error);
+        });
     }
 
     private void Error(string path, Exception ex) {
@@ -69,7 +103,7 @@ internal sealed class FileOperations(string historyFolder, Action<OperationProgr
     private void Start(Change change) {
 
         description = change.Description;
-        report(new(description, completed, total));
+        report(new OperationProgress(description, completed, total));
     }
 
     private void Changed(Change change) {
@@ -83,17 +117,19 @@ internal sealed class FileOperations(string historyFolder, Action<OperationProgr
 
     private void Clean(List<Change> folders, Action<Change> record) {
 
-        int removed = 0;
+        var removed = 0;
 
         foreach (var change in folders) {
-            string folder = change.OriginalPath;
+            var folder = change.OriginalPath;
 
             try {
 
                 description = $"Check folder “{Path.GetFileName(folder)}”";
-                report(new(description, completed, total));
+                report(new OperationProgress(description, completed, total));
 
-                if (File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint) ||
+                FilePlan.CheckParents(folder);
+
+                if ((File.GetAttributes(folder) & FilePlan.Excluded) != 0 ||
                     Directory.EnumerateFileSystemEntries(folder).Any()) {
                     continue;
                 }
@@ -130,13 +166,14 @@ internal sealed class FileOperations(string historyFolder, Action<OperationProgr
     private bool Restore(Change change, int index, int count) {
 
         total = count;
-        string original = change.OriginalPath;
-        string name = Path.GetFileName(original);
-        string folder = Path.GetFileName(Path.GetDirectoryName(original))!;
+        var original = change.OriginalPath;
+        var name = Path.GetFileName(original);
+        var folder = Path.GetFileName(Path.GetDirectoryName(original))!;
 
-        description = change.NewPath is null ? $"Restore folder “{name}”" :
+        description = change.Recycled ? $"Restore “{name}” from the Recycle Bin" :
+            change.NewPath is null ? $"Restore folder “{name}”" :
             $"Restore file “{Path.GetFileName(change.NewPath)}” to “{Path.Combine(folder, name)}”";
-        report(new(description, index, total));
+        report(new OperationProgress(description, index, total));
 
         try {
 
@@ -153,6 +190,17 @@ internal sealed class FileOperations(string historyFolder, Action<OperationProgr
                 }
 
                 if (!change.Matches(change.NewPath)) {
+                    // Only a confirmed missing bin entry can be dropped. Other failures stay retryable.
+                    try {
+                        if (change.Recycled) {
+                            File.GetAttributes(change.NewPath);
+                        }
+                    } catch (FileNotFoundException) {
+                        Error(original, new IOException("This copy is no longer in the Recycle Bin."));
+
+                        return true;
+                    }
+
                     throw new IOException("The file has changed or is missing.");
                 }
 
@@ -161,7 +209,12 @@ internal sealed class FileOperations(string historyFolder, Action<OperationProgr
                 }
 
                 Directory.CreateDirectory(Path.GetDirectoryName(original)!);
-                File.Move(change.NewPath, original, overwrite: false);
+
+                if (change.Recycled) {
+                    ShellInterop.RestoreRecycled(change);
+                } else {
+                    File.Move(change.NewPath, original, overwrite: false);
+                }
             }
 
             Changed(change);

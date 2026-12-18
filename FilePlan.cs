@@ -1,38 +1,63 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 
 namespace ExplorerUtils;
 
 internal enum FileAction {
-    CreatedFirst, CreatedParent, CreatedFull,
-    ModifiedFirst, ModifiedParent, ModifiedFull,
-    Move, Clean, Undo
+    CreatedFirst,
+    CreatedParent,
+    CreatedFull,
+    ModifiedFirst,
+    ModifiedParent,
+    ModifiedFull,
+    Move,
+    Clean,
+    Undo,
+    RemoveOldCreated,
+    RemoveNewCreated,
+    RemoveOldModified,
+    RemoveNewModified
 }
 
-// A null destination records a removed empty directory.
-internal sealed record Change(string OriginalPath, string? NewPath, long Length = 0, long Modified = 0) {
+// A recycled file gets its destination from Windows after the shell operation.
+// A null destination in the saved history records a removed empty directory.
+internal sealed record Change(
+    string OriginalPath,
+    [property: JsonRequired] string? NewPath,
+    long Length = 0,
+    long Modified = 0) {
 
-    [System.Text.Json.Serialization.JsonIgnore]
+    [JsonIgnore] public DuplicatePair? Duplicate { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Recycled { get; init; }
+
+    [JsonIgnore]
     public bool IsRename => FilePlan.Paths.Equals(Path.GetDirectoryName(OriginalPath), Path.GetDirectoryName(NewPath));
 
-    [System.Text.Json.Serialization.JsonIgnore]
+    [JsonIgnore]
     public string Description {
         get {
 
-            string name = Path.GetFileName(OriginalPath);
+            var name = Path.GetFileName(OriginalPath);
+
+            if (Duplicate is not null) {
+                return $"Send “{name}” to the Recycle Bin";
+            }
 
             if (NewPath is null) {
                 return $"Remove empty folder “{name}”";
             }
 
-            string newName = Path.GetFileName(NewPath);
+            var newName = Path.GetFileName(NewPath);
 
             if (IsRename) {
                 return $"Rename file “{name}” to “{newName}”";
             }
 
-            string folder = Path.GetDirectoryName(NewPath)!;
-            string label = Path.GetFileName(folder);
-            string move = $"Move file “{name}” to “{(label.Length == 0 ? folder : label)}”";
+            var folder = Path.GetDirectoryName(NewPath)!;
+            var label = Path.GetFileName(folder);
+            var move = $"Move file “{name}” to “{(label.Length == 0 ? folder : label)}”";
 
             return name == newName ? move : $"{move} as “{newName}”";
         }
@@ -43,14 +68,16 @@ internal sealed record Change(string OriginalPath, string? NewPath, long Length 
         var file = new FileInfo(path);
 
         return file.Exists && !file.Attributes.HasFlag(FileAttributes.ReparsePoint) &&
-            file.Length == Length && file.LastWriteTimeUtc.Ticks == Modified;
+               file.Length == Length && file.LastWriteTimeUtc.Ticks == Modified;
     }
 }
 
 internal sealed class FilePlan(FileAction action, string historyFolder, Action<string, Exception> error) {
 
     internal static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
-    private const FileAttributes Excluded = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint;
+
+    internal const FileAttributes
+        Excluded = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint;
 
     private readonly HashSet<string> visited = new(Paths);
     private readonly HashSet<string> reserved = new(Paths);
@@ -60,11 +87,17 @@ internal sealed class FilePlan(FileAction action, string historyFolder, Action<s
 
     public List<Change> Build(string[] paths) {
 
-        if (paths.Length == 0 || ((action is FileAction.Move or FileAction.Clean) && paths.Length != 1)) {
+        if (DuplicateRule.For(action) is not null) {
+            throw new ArgumentException("Duplicate removal requires a confirmed scan.");
+        }
+
+        var folderOnly = action is FileAction.Move or FileAction.Clean;
+
+        if (paths.Length == 0 || folderOnly && paths.Length != 1) {
             throw new ArgumentException("Choose one folder for this command.");
         }
 
-        foreach (string path in paths) {
+        foreach (var path in paths) {
             try {
 
                 var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
@@ -79,9 +112,9 @@ internal sealed class FilePlan(FileAction action, string historyFolder, Action<s
                 if (attributes.HasFlag(FileAttributes.Directory)) {
                     moveTarget = action == FileAction.Move ? fullPath : null;
                     Visit(new DirectoryInfo(fullPath), true);
-                } else if (action is FileAction.Move or FileAction.Clean) {
+                } else if (folderOnly) {
                     throw new ArgumentException("This command requires a folder.");
-                } else {
+                } else if (!IsProtected(Path.GetDirectoryName(fullPath)!, historyFolder)) {
                     AddFile(new FileInfo(fullPath));
                 }
 
@@ -103,10 +136,13 @@ internal sealed class FilePlan(FileAction action, string historyFolder, Action<s
         }
     }
 
+    internal static bool IsProtected(string folder, string historyFolder) =>
+        Paths.Equals(folder, historyFolder) ||
+        Paths.Equals(folder, Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory));
+
     private void Visit(DirectoryInfo directory, bool root) {
 
-        if (!visited.Add(directory.FullName) || Paths.Equals(directory.FullName, historyFolder) ||
-            Paths.Equals(directory.FullName, Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory))) {
+        if (!visited.Add(directory.FullName) || IsProtected(directory.FullName, historyFolder)) {
             return;
         }
 
@@ -143,12 +179,12 @@ internal sealed class FilePlan(FileAction action, string historyFolder, Action<s
             return;
         }
 
-        string folder = moveTarget ?? file.DirectoryName!;
-        string stem = action == FileAction.Move ? Path.GetFileNameWithoutExtension(file.Name) : RenameStem(file);
-        string extension = file.Extension;
-        string desired = Path.Combine(folder, stem + extension);
-        string destination = desired;
-        int suffix = suffixes.GetValueOrDefault(desired);
+        var folder = moveTarget ?? file.DirectoryName!;
+        var stem = action == FileAction.Move ? Path.GetFileNameWithoutExtension(file.Name) : RenameStem(file);
+        var extension = file.Extension;
+        var desired = Path.Combine(folder, stem + extension);
+        var destination = desired;
+        var suffix = suffixes.GetValueOrDefault(desired);
 
         // The whole batch is queued before the shell runs. Account for both existing and planned names.
         // Recheck the numeric suffix of an already formatted input so a new file cannot displace it.
@@ -172,18 +208,19 @@ internal sealed class FilePlan(FileAction action, string historyFolder, Action<s
 
     private string RenameStem(FileInfo file) {
 
-        DateTime date = action is FileAction.CreatedFirst or FileAction.CreatedParent or FileAction.CreatedFull
-            ? file.CreationTime : file.LastWriteTime;
-        string timestamp = date.ToString("yyMMddHHmmss", CultureInfo.InvariantCulture);
+        var date = action is FileAction.CreatedFirst or FileAction.CreatedParent or FileAction.CreatedFull
+            ? file.CreationTime
+            : file.LastWriteTime;
+        var timestamp = date.ToString("yyMMddHHmmssfff", CultureInfo.InvariantCulture);
 
-        return action switch {
+        var prefix = action switch {
             FileAction.CreatedFirst or FileAction.ModifiedFirst =>
-                Path.GetFileNameWithoutExtension(file.Name).Split(' ', 2)[0] + " " + timestamp,
-            FileAction.CreatedParent or FileAction.ModifiedParent =>
-                Path.GetFileName(file.DirectoryName) + " " + timestamp,
-            FileAction.CreatedFull or FileAction.ModifiedFull =>
-                date.ToString("yyyyMMddHHmmssffff", CultureInfo.InvariantCulture),
+                Path.GetFileNameWithoutExtension(file.Name).Split(' ', 2)[0],
+            FileAction.CreatedParent or FileAction.ModifiedParent => Path.GetFileName(file.DirectoryName),
+            FileAction.CreatedFull or FileAction.ModifiedFull => null,
             _ => throw new ArgumentException("Unknown rename format.")
         };
+
+        return string.IsNullOrEmpty(prefix) ? timestamp : $"{prefix} {timestamp}";
     }
 }

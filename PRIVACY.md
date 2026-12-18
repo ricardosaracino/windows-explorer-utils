@@ -1,18 +1,20 @@
 # Explorer Utils privacy policy
 
-Effective December 17, 2026
+Effective December 18, 2026
 
-Explorer Utils runs on your Windows PC. It requires no account and has no advertising, analytics, or built-in crash reporting. It does not send your files, filenames, or usage data to Snap Copy.
+Explorer Utils runs on your Windows PC. It requires no account and has no advertising, analytics, or built-in crash reporting. The app does not send your files, filenames, or usage data to the developer.
 
 ## Files you select
 
 When you choose a command in File Explorer, the app uses the selected paths, folder entries, file attributes, sizes, and timestamps to plan and perform the operation. A folder operation can include its subfolders. The progress window and error messages may show filenames and paths.
 
+Duplicate scans check only the selected or open folder. Explorer Utils reads possible matches locally to compute SHA-256 hashes and compare file contents. The hashes stay in memory during the scan. If you choose **Delete**, the app compares the files again before asking Windows to send the extra copies to the Recycle Bin. Windows manages how long they remain there.
+
 Explorer Utils uses Windows to carry out file operations. If you work in a shared or cloud-synced folder, Windows and your storage provider may transfer the files or sync changes according to your settings. Windows and the Microsoft Store also have their own diagnostics and privacy settings.
 
 ## Undo history
 
-Explorer Utils keeps a local record of up to ten recent batches of changes in `%LOCALAPPDATA%\ExplorerUtils\History`. These records include original and new paths, file sizes, and modification times. They contain no copies of your file contents. Successful undo operations remove the restored entries.
+Explorer Utils keeps up to ten nonempty batches of changes in `%LOCALAPPDATA%\ExplorerUtils\History`. These records include original and new paths (including Recycle Bin paths), file sizes, and modification times. They contain no copies of your file contents or hashes. Undo removes restored entries and keeps entries you can retry, such as a file with an occupied destination. If a record is unreadable, it stays on your PC.
 
 History can remain after uninstalling. To clear it, wait for all operations to finish, open the history folder in File Explorer, and delete its `Batch-*.jsonl` files. This removes the app’s ability to undo those changes. Windows maintains its own separate undo history.
 

@@ -4,12 +4,19 @@ namespace ExplorerUtils;
 
 internal static class ShellInterop {
 
+    private const int RecycleBin = 10;
+
     internal const uint Silent = 0x0004;
     internal const uint RenameOnCollision = 0x0008;
     internal const uint AllowUndo = 0x0040;
-    internal const uint NoErrorUI = 0x0400;
+    internal const uint NoErrorUi = 0x0400;
+    internal const uint NoRecursion = 0x1000;
+    internal const uint NoConnectedElements = 0x2000;
+    internal const uint WantNukeWarning = 0x4000;
+    internal const uint RecycleOnDelete = 0x00080000;
     internal const uint PreserveFileExtensions = 0x00200000;
     internal const uint AddUndoRecord = 0x20000000;
+    internal const uint DeleteRecycleIfPossible = 0x0080; // TRANSFER_SOURCE_FLAGS in PreDeleteItem
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, PreserveSig = false)]
     private static extern void SHCreateItemFromParsingName(string path, nint context, in Guid id, out IShellItem item);
@@ -22,6 +29,46 @@ internal static class ShellInterop {
         SHCreateItemFromParsingName(path, 0, typeof(IShellItem).GUID, out var item);
 
         return item;
+    }
+
+    public static void RestoreRecycled(Change change) {
+
+        // Resolve the exact item returned by PostDeleteItem. A filename alone is ambiguous in the bin.
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application", true)!)!;
+        dynamic? bin = null;
+        dynamic? item = null;
+
+        try {
+
+            bin = shell.NameSpace(RecycleBin);
+            item = bin.ParseName(change.NewPath);
+
+            if (item is null || !FilePlan.Paths.Equals((string)item.Path, change.NewPath) ||
+                !FilePlan.Paths.Equals((string)item.ExtendedProperty("System.Recycle.DeletedFrom"),
+                    Path.GetDirectoryName(change.OriginalPath)) ||
+                !FilePlan.Paths.Equals((string)item.ExtendedProperty("System.FileName"),
+                    Path.GetFileName(change.OriginalPath))) {
+                throw new IOException("The original Recycle Bin entry could not be verified.");
+            }
+
+            item.InvokeVerb("undelete");
+
+            if (File.Exists(change.NewPath) || !change.Matches(change.OriginalPath)) {
+                throw new IOException("Windows could not restore the file from the Recycle Bin.");
+            }
+
+        } finally {
+
+            if (item is not null) {
+                Marshal.ReleaseComObject(item);
+            }
+
+            if (bin is not null) {
+                Marshal.ReleaseComObject(bin);
+            }
+
+            Marshal.ReleaseComObject(shell);
+        }
     }
 
     public static void Refresh(string folder) {
@@ -44,6 +91,7 @@ internal interface IShellItem {
 }
 
 [ComImport, Guid("947aab5f-0a5c-4c13-b4d6-4bf7836fc9f8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+[CoClass(typeof(FileOperation))]
 internal interface IFileOperation {
 
     void Advise(IFileOperationProgressSink sink, out uint cookie);
@@ -57,11 +105,14 @@ internal interface IFileOperation {
     void ApplyPropertiesToItems(nint items);
     void RenameItem(IShellItem item, [MarshalAs(UnmanagedType.LPWStr)] string name, IFileOperationProgressSink sink);
     void RenameItems(nint items, nint name);
-    void MoveItem(IShellItem item, IShellItem folder, [MarshalAs(UnmanagedType.LPWStr)] string name, IFileOperationProgressSink sink);
+
+    void MoveItem(IShellItem item, IShellItem folder, [MarshalAs(UnmanagedType.LPWStr)] string name,
+        IFileOperationProgressSink sink);
+
     void MoveItems(nint items, nint folder);
     void CopyItem(nint item, nint folder, nint name, nint sink);
     void CopyItems(nint items, nint folder);
-    void DeleteItem(nint item, nint sink);
+    void DeleteItem(IShellItem source, IFileOperationProgressSink progress);
     void DeleteItems(nint items);
     void NewItem(nint folder, uint attributes, nint name, nint template, nint sink);
     void PerformOperations();

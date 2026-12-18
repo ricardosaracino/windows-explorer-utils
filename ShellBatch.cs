@@ -9,13 +9,17 @@ internal static class ShellBatch {
     public static void Execute(List<Change> changes, bool shellUndo, Action<Change> starting,
         Action<Change> success, Action<string, Exception> failed) {
 
-        var operation = (IFileOperation)new FileOperation();
+        var operation = new IFileOperation();
         var pending = new List<ItemProgress>();
         IShellItem? target = null;
 
         try {
 
-            uint flags = Silent | NoErrorUI | RenameOnCollision | PreserveFileExtensions;
+            // Do not let the shell implicitly move or rename a web page's companion folder.
+            var flags = Silent | NoErrorUi | NoConnectedElements;
+            flags |= changes.Any(change => change.Duplicate is not null)
+                ? RecycleOnDelete | WantNukeWarning | NoRecursion
+                : RenameOnCollision | PreserveFileExtensions;
             operation.SetOperationFlags(shellUndo ? flags | AllowUndo | AddUndoRecord : flags);
 
             foreach (var change in changes) {
@@ -27,14 +31,14 @@ internal static class ShellBatch {
 
                     try {
 
-                        string name = Path.GetFileName(change.NewPath!);
-
-                        if (change.IsRename) {
-                            operation.RenameItem(source, name, sink);
+                        if (change.Duplicate is not null) {
+                            operation.DeleteItem(source, sink);
+                        } else if (change.IsRename) {
+                            operation.RenameItem(source, Path.GetFileName(change.NewPath!), sink);
                         } else {
                             // Move always flattens to a single directory.
                             target ??= Item(Path.GetDirectoryName(change.NewPath!)!);
-                            operation.MoveItem(source, target, name, sink);
+                            operation.MoveItem(source, target, Path.GetFileName(change.NewPath!), sink);
                         }
 
                         pending.Add(sink);
@@ -50,16 +54,23 @@ internal static class ShellBatch {
                 }
             }
 
-            if (pending.Count != 0) {
-                operation.PerformOperations();
-                operation.GetAnyOperationsAborted(out bool aborted);
+            if (pending.Count == 0) {
+                return;
+            }
 
-                if (aborted || pending.Any(item => !item.Finished)) {
-                    throw new IOException("Windows did not finish all file operations.");
-                }
+            operation.PerformOperations();
+            operation.GetAnyOperationsAborted(out var aborted);
+
+            if (aborted || pending.Any(item => !item.Finished)) {
+                throw new IOException("Windows did not finish all file operations.");
             }
 
         } finally {
+
+            // An aborted shell operation may omit PostDeleteItem.
+            foreach (var sink in pending) {
+                sink.Dispose();
+            }
 
             if (target is not null) {
                 Marshal.ReleaseComObject(target);
@@ -70,26 +81,41 @@ internal static class ShellBatch {
     }
 
     [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
-    private sealed class ItemProgress(Change change, Action<Change> starting, Action<Change> success,
-        Action<string, Exception> failed) : IFileOperationProgressSink {
+    internal sealed class ItemProgress(
+        Change change,
+        Action<Change> starting,
+        Action<Change> success,
+        Action<string, Exception> failed) : IFileOperationProgressSink, IDisposable {
+
+        private FileStream? retained;
 
         public bool Finished { get; private set; }
+
+        public void Dispose() {
+
+            retained?.Dispose();
+            retained = null;
+        }
 
         private void Before() {
 
             starting(change);
 
-            if (!change.Matches(change.OriginalPath) || Path.Exists(change.NewPath)) {
+            FilePlan.CheckParents(change.OriginalPath);
+
+            if (!change.Matches(change.OriginalPath) ||
+                (File.GetAttributes(change.OriginalPath) & FilePlan.Excluded) != 0 ||
+                Path.Exists(change.NewPath)) {
                 throw new IOException($"The file or destination changed during the operation. {change.OriginalPath}");
             }
         }
 
         private void After(int result, nint created) {
 
-            Finished = true;
-
             if (result < 0 || created == 0) {
-                failed(change.OriginalPath, Marshal.GetExceptionForHR(result) ?? new IOException("Windows skipped this file."));
+                failed(change.OriginalPath,
+                    Marshal.GetExceptionForHR(result) ?? new IOException("Windows skipped this file."));
+                Finished = true;
 
                 return;
             }
@@ -99,9 +125,10 @@ internal static class ShellBatch {
 
             try {
 
-                const uint FileSystemPath = 0x80058000;
-                item.GetDisplayName(FileSystemPath, out string path);
-                success(change with { NewPath = path });
+                const uint fileSystemPath = 0x80058000; // SIGDN_FILESYSPATH
+                item.GetDisplayName(fileSystemPath, out var path);
+                success(change with { NewPath = path, Recycled = change.Duplicate is not null });
+                Finished = true;
 
             } finally {
 
@@ -111,20 +138,73 @@ internal static class ShellBatch {
 
         public void PreRenameItem(uint flags, nint item, nint name) => Before();
         public void PreMoveItem(uint flags, nint item, nint folder, nint name) => Before();
-        public void PostRenameItem(uint flags, nint item, nint name, int result, nint created) => After(result, created);
-        public void PostMoveItem(uint flags, nint item, nint folder, nint name, int result, nint created) => After(result, created);
 
-        public void PreCopyItem(uint flags, nint item, nint folder, nint name) { }
-        public void PostCopyItem(uint flags, nint item, nint folder, nint name, int result, nint created) { }
-        public void PreDeleteItem(uint flags, nint item) { }
-        public void PostDeleteItem(uint flags, nint item, int result, nint created) { }
-        public void PreNewItem(uint flags, nint folder, nint name) { }
-        public void PostNewItem(uint flags, nint folder, nint name, nint template, uint attributes, int result, nint created) { }
-        public void StartOperations() { }
-        public void FinishOperations(int result) { }
-        public void UpdateProgress(uint total, uint completed) { }
-        public void ResetTimer() { }
-        public void PauseTimer() { }
-        public void ResumeTimer() { }
+        public void PostRenameItem(uint flags, nint item, nint name, int result, nint created) =>
+            After(result, created);
+
+        public void PostMoveItem(uint flags, nint item, nint folder, nint name, int result, nint created) =>
+            After(result, created);
+
+        public void PreCopyItem(uint flags, nint item, nint folder, nint name) {
+        }
+
+        public void PostCopyItem(uint flags, nint item, nint folder, nint name, int result, nint created) {
+        }
+
+        public void PreDeleteItem(uint flags, nint item) {
+
+            try {
+
+                // Reject the shell's permanent-delete path, even if the drive has no Recycle Bin.
+                if ((flags & DeleteRecycleIfPossible) == 0 || change.Duplicate is not { } duplicate) {
+                    throw new IOException("Windows cannot send this file to the Recycle Bin.");
+                }
+
+                starting(change);
+
+                // Hold the verified keeper open against writes and deletion until Windows finishes.
+                retained = DuplicateFile.OpenRead(duplicate.Keep.Path);
+                using var stream = DuplicateFile.OpenRead(change.OriginalPath);
+                duplicate.Verify(retained, stream);
+
+            } catch (Exception ex) {
+
+                Dispose();
+                failed(change.OriginalPath, ex);
+
+                throw; // A failed HRESULT cancels the pending shell operation.
+            }
+        }
+
+        public void PostDeleteItem(uint flags, nint item, int result, nint created) {
+
+            Dispose();
+            After(result, created);
+        }
+
+        public void PreNewItem(uint flags, nint folder, nint name) {
+        }
+
+        public void PostNewItem(uint flags, nint folder, nint name, nint template, uint attributes, int result,
+            nint created) {
+        }
+
+        public void StartOperations() {
+        }
+
+        public void FinishOperations(int result) {
+        }
+
+        public void UpdateProgress(uint total, uint completed) {
+        }
+
+        public void ResetTimer() {
+        }
+
+        public void PauseTimer() {
+        }
+
+        public void ResumeTimer() {
+        }
     }
 }

@@ -12,6 +12,7 @@ using namespace Microsoft::WRL;
 static HMODULE module;
 
 struct Command {
+    ULONG id;
     PCWSTR title;
     PCWSTR action;
     EXPCMDFLAGS flags = ECF_DEFAULT;
@@ -22,21 +23,27 @@ struct Command {
 // and retain ECF_ISSEPARATOR for menus that draw native separators.
 static constexpr WCHAR divider[] = L"────────────────────────";
 
-// Explorer supports one level of subcommands. Keep both date groups directly accessible.
+// The ID is part of the canonical GUID. Keep it stable when inserting or reordering commands.
 static constexpr Command commands[] = {
-    {L"Explorer Utils", nullptr, ECF_HASSUBCOMMANDS},
-    {L"Rename · First word + creation time", L"CreatedFirst"},
-    {L"Rename · Parent folder + creation time", L"CreatedParent"},
-    {L"Rename · Creation timestamp", L"CreatedFull"},
-    {divider, nullptr, ECF_ISSEPARATOR},
-    {L"Rename · First word + modified time", L"ModifiedFirst"},
-    {L"Rename · Parent folder + modified time", L"ModifiedParent"},
-    {L"Rename · Modified timestamp", L"ModifiedFull"},
-    {divider, nullptr, ECF_ISSEPARATOR, true},
-    {L"Move files to current folder", L"Move", ECF_DEFAULT, true},
-    {L"Remove empty subdirectories", L"Clean", ECF_DEFAULT, true},
-    {divider, nullptr, ECF_ISSEPARATOR},
-    {L"Undo last operation", L"Undo"},
+    {0, L"Explorer Utils", nullptr, ECF_HASSUBCOMMANDS},
+    {1, L"Rename · First word + creation time", L"CreatedFirst"},
+    {2, L"Rename · Parent folder + creation time", L"CreatedParent"},
+    {3, L"Rename · Creation timestamp", L"CreatedFull"},
+    {4, divider, nullptr, ECF_ISSEPARATOR},
+    {5, L"Rename · First word + modified time", L"ModifiedFirst"},
+    {6, L"Rename · Parent folder + modified time", L"ModifiedParent"},
+    {7, L"Rename · Modified timestamp", L"ModifiedFull"},
+    {8, divider, nullptr, ECF_ISSEPARATOR, true},
+    {13, L"Remove · Old duplicates by creation time", L"RemoveOldCreated", ECF_DEFAULT, true},
+    {14, L"Remove · New duplicates by creation time", L"RemoveNewCreated", ECF_DEFAULT, true},
+    {15, divider, nullptr, ECF_ISSEPARATOR, true},
+    {16, L"Remove · Old duplicates by modified time", L"RemoveOldModified", ECF_DEFAULT, true},
+    {17, L"Remove · New duplicates by modified time", L"RemoveNewModified", ECF_DEFAULT, true},
+    {18, divider, nullptr, ECF_ISSEPARATOR, true},
+    {9, L"Move files to current folder", L"Move", ECF_DEFAULT, true},
+    {10, L"Remove empty subdirectories", L"Clean", ECF_DEFAULT, true},
+    {11, divider, nullptr, ECF_ISSEPARATOR},
+    {12, L"Undo last operation", L"Undo"},
 };
 
 static std::wstring executablePath() {
@@ -140,7 +147,7 @@ public:
             return E_POINTER;
         }
         *name = __uuidof(ExplorerCommand);
-        name->Data1 += static_cast<ULONG>(index);
+        name->Data1 += commands[index].id;
         return S_OK;
     }
 
@@ -154,12 +161,18 @@ public:
             return E_FAIL;
         }
         if (count) {
+            const bool folderOnly = commands[index].folderOnly;
+            if (folderOnly && count != 1) {
+                return S_OK;
+            }
+            // Explorer also marks browsable files such as ZIP archives as folders.
+            const SFGAOF mask = folderOnly ? SFGAO_FILESYSTEM | SFGAO_FOLDER | SFGAO_STREAM : SFGAO_FILESYSTEM;
             SFGAOF attributes = 0;
-            HRESULT hr = items->GetAttributes(SIATTRIBFLAGS_AND, SFGAO_FILESYSTEM | SFGAO_FOLDER, &attributes);
+            HRESULT hr = items->GetAttributes(SIATTRIBFLAGS_AND, mask, &attributes);
             if (FAILED(hr) || !(attributes & SFGAO_FILESYSTEM)) {
                 return S_OK;
             }
-            if (commands[index].folderOnly && (count != 1 || !(attributes & SFGAO_FOLDER))) {
+            if (folderOnly && (!(attributes & SFGAO_FOLDER) || (attributes & SFGAO_STREAM))) {
                 return S_OK;
             }
         }
@@ -185,7 +198,7 @@ public:
             startup.cb = sizeof(startup);
             PROCESS_INFORMATION process = {};
             if (CreateProcessW(
-                    exe.c_str(), arguments.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) {
+                exe.c_str(), arguments.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) {
                 CloseHandle(process.hThread);
                 CloseHandle(process.hProcess);
                 return S_OK;
