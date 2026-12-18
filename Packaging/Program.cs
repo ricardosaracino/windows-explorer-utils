@@ -17,7 +17,11 @@ try {
 
     var manifest = XElement.Load("Package.appxmanifest");
     var identity = manifest.Element(manifest.Name.Namespace + "Identity")!;
+    var visualElements = manifest.Descendants(manifest.GetNamespaceOfPrefix("uap")! + "VisualElements").Single();
     bool preview = config == "--preview";
+
+    // Hiding the Start menu entry requires a headless app waiver from the Store.
+    visualElements.SetAttributeValue("AppListEntry", "default");
 
     if (preview) {
         identity.SetAttributeValue("Name", "ExplorerUtils.StorePreview");
@@ -52,15 +56,14 @@ try {
         Archive(symbols, CompressionLevel.Optimal, pdb);
 
         manifest.Save(Combine(package, "AppxManifest.xml"));
-        string assets = Combine(package, "Assets");
-        GenerateLogos(assets);
+        GenerateLogos(Combine(package, "Assets"));
 
         string msix = Combine(stage, name + ".msix");
         Pack(stage, package, msix);
         string upload = Combine(stage, name + ".msixupload");
         Archive(upload, CompressionLevel.NoCompression, msix, symbols);
 
-        ExportListing(assets, Combine(output, "Listing"));
+        ExportListing(Combine(output, "Listing"));
 
         // Native PDBs contain local object and library paths. Keep them outside the upload.
         string local = Directory.CreateDirectory(Combine("bin/Store/Symbols", name)).FullName;
@@ -155,20 +158,36 @@ static void Run(string tool, params string[] arguments) {
     }
 }
 
-static void ExportListing(string assets, string listing) {
+static void ExportListing(string listing) {
 
-    const string screenshot = "docs/windows-explorer-utils.png";
-    using var screen = Image.FromFile(screenshot);
+    const string source = "docs/store";
+    const string tile = "AppTile.png", hero = "explorer-utils-hero-3840x2160.png";
+    string[] images = [
+        "01-folder-commands.png", "02-batch-rename.png", "03-duplicate-scan.png",
+        "04-review-duplicates.png", "05-recycle-bin.png", tile, hero
+    ];
 
-    if (screen.Width is < 1366 or > 3840 || screen.Height is < 768 or > 2160) {
-        throw new InvalidDataException("The listing needs a desktop screenshot between 1366 x 768 and 3840 x 2160.");
+    foreach (string file in images) {
+        using var image = Image.FromFile(Combine(source, file));
+        bool validSize = file switch {
+            tile => image.Size == new Size(300, 300),
+            hero => image.Size == new Size(3840, 2160),
+            _ => image.Width is >= 1366 and <= 3840 && image.Height is >= 768 and <= 2160
+        };
+
+        if (!validSize || !image.RawFormat.Equals(ImageFormat.Png)) {
+            throw new InvalidDataException($"Check the PNG format and dimensions of {source}/{file} ({image.Width} x {image.Height}).");
+        }
     }
 
     Directory.CreateDirectory(listing);
-    File.Copy(Combine(assets, "Square150x150Logo.scale-200.png"), Combine(listing, "AppTile.png"), true);
-    File.Copy(screenshot, Combine(listing, "Desktop.png"), true);
-    File.Copy("docs/store/LISTING.md", Combine(listing, "LISTING.md"), true);
+
+    foreach (string file in images.Append("LISTING.md")) {
+        File.Copy(Combine(source, file), Combine(listing, file), true);
+    }
+
     File.Copy("PRIVACY.md", Combine(listing, "PRIVACY.md"), true);
+    File.Delete(Combine(listing, "Desktop.png")); // Remove the previous build's single overview.
 }
 
 static void GenerateLogos(string assets) {

@@ -47,6 +47,8 @@ For Explorer changes, check menu order and visibility for files, ZIP archives, f
 
 For Store changes, run the console checks with the .NET 10 SDK and `-p:StoreBuild=true`, omitting `--no-build`. Follow the [Store guide](docs/store/SUBMISSION.md) for package validation. Keep deployment, live uploads, signing, and release builds separate from routine checks.
 
+When regenerating a release, review the [Store images](docs/store/LISTING.md#listing-assets) in `docs/store/` against the current app. Replace outdated screenshots, app tile or hero artwork there before building. Keep the filenames and screenshot order. Verify that the release's `Listing` folder contains byte-for-byte copies of all seven PNGs and no obsolete `Desktop.png`.
+
 Fix issues introduced by the change, rerun affected checks, and review the diff. Never weaken rules to get a passing result. Report passes, failures, and skipped checks with reasons. If Windows tools are unavailable, complete the independent checks and identify what remains unverified.
 
 ## Commit Messages

@@ -1,6 +1,8 @@
 # Microsoft Store release
 
-Explorer Utils is an x64 Windows 11 desktop app packaged as MSIX. File Explorer loads its context menu through a COM surrogate. There is no Start menu shortcut. The release includes the .NET 10 Windows Desktop runtime.
+Explorer Utils is an x64 Windows 11 desktop app packaged as MSIX. File Explorer loads its context menu through a COM surrogate. The release includes the .NET 10 Windows Desktop runtime.
+
+Store and preview packages use [`AppListEntry="default"`](https://learn.microsoft.com/en-us/uwp/schemas/appxpackage/uapmanifestschema/element-uap-visualelements) so Explorer Utils appears in Start. Hiding the entry requires a headless app waiver from Microsoft. The development package keeps its Start entry hidden.
 
 ## Build
 
@@ -16,7 +18,9 @@ Use Windows PowerShell on Windows 11 x64 with the .NET 10 SDK, Visual Studio 202
 | `publisher`            | `Package/Identity/Publisher`, including `CN=` |
 | `publisherDisplayName` | `Package/Properties/PublisherDisplayName`     |
 
-Review the [desktop overview](../windows-explorer-utils.png) before packaging. It shows the folder commands, the 15-digit rename format and a completed duplicate scan using sample filenames. For a UI change, capture the updated dialogs in both themes and verify that the bar reaches 100% before capturing the final counts. Check [scanning](../finding-duplicates.png), [matches](../duplicates.png), [no matches](../no-duplicates.png) and [completed recycling](../recycled.png). The build copies the overview into the listing as `Desktop.png`.
+Before each release, review the [five screenshots, app tile and hero image](LISTING.md#listing-assets) in `docs/store`. Replace outdated images there using the same filenames. Check the folder commands, the 15-digit rename format and the scan results in both themes. Wait for progress to reach 100% before capturing the final counts.
+
+Both preview and submission builds check the image formats and dimensions, then overwrite the copies in `Listing` with the original PNGs. Verify that all seven images match `docs/store`. The listing images are separate from the icons inside the MSIX.
 
 From the repository root, use the same .NET 10 SDK for the tests and packaging. On a local drive with recycling enabled, append `-- --recycle-bin` to the test command to check recycling, partial restore and retry with disposable files.
 
@@ -36,13 +40,15 @@ The script accepts `-DotNet` for an explicit .NET 10 `dotnet.exe` path. Otherwis
 
 Find the results in `bin\Store\Submission`.
 
-| File                                            | Purpose                                                                                                                                                                         |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ExplorerUtils_<version>_x64.msixupload`        | [Partner Center → Packages](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/upload-app-packages). Contains the MSIX and a separate symbol archive. |
-| `*.msixupload.sha256`                           | Local integrity check for the upload                                                                                                                                            |
-| `Listing\Desktop.png` and `Listing\AppTile.png` | Desktop screenshot and 300 × 300 app tile                                                                                                                                       |
-| `Listing\LISTING.md`                            | [English listing copy](LISTING.md)                                                                                                                                              |
-| `Listing\PRIVACY.md`                            | [Privacy policy](../../PRIVACY.md) for a public URL                                                                                                                             |
+| File                                          | Purpose                                                                                                                                                                         |
+|-----------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `ExplorerUtils_<version>_x64.msixupload`      | [Partner Center → Packages](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/upload-app-packages). Contains the MSIX and a separate symbol archive. |
+| `*.msixupload.sha256`                         | Local integrity check for the upload                                                                                                                                            |
+| `Listing\01-*.png` through `Listing\05-*.png` | Five desktop screenshots in display order                                                                                                                                       |
+| `Listing\AppTile.png`                         | 300 × 300 transparent app tile                                                                                                                                                  |
+| `Listing\explorer-utils-hero-3840x2160.png`   | 3840 × 2160 hero image                                                                                                                                                          |
+| `Listing\LISTING.md`                          | [English listing copy](LISTING.md)                                                                                                                                              |
+| `Listing\PRIVACY.md`                          | [Privacy policy](../../PRIVACY.md) for a public URL                                                                                                                             |
 
 The symbol archive contains the managed app's portable PDB. Keep the corresponding `bin\Store\Symbols\<build name>\ExplorerUtils.Shell.pdb` for native crash debugging. MSVC embeds local object and library paths in that file, so it stays outside the upload. Rebuilding the same version replaces the local copy.
 
@@ -63,7 +69,7 @@ This archive is for Microsoft Store submission. [Microsoft signs the distributed
 - On a clean Windows 11 x64 test machine, install the signed test copy. Avoid installing the developer and Store versions together because both register the same Explorer command. Run the [Windows App Certification Kit](https://learn.microsoft.com/en-us/windows/uwp/debug-test-perf/windows-app-certification-kit) and complete the manual checks below.
 - Publish the privacy policy and check that both URLs in the listing open without signing in.
 - Upload the verified `.msixupload` to the reserved product and check the identity, version, language and processor architecture shown by Partner Center.
-- Add the [desktop screenshot](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/screenshots-and-images), tile, listing copy, support and privacy URLs. Review category, markets, pricing, age ratings, availability and release timing.
+- Replace the [desktop screenshots](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/screenshots-and-images) in numbered order, then add the app tile and hero image from `Listing`. Review the listing copy, support and privacy URLs, category, markets, pricing, age ratings, availability and release timing.
 - Supply the capability explanations and testing notes below. Review validation results before submitting for certification.
 
 ## Restricted capability explanations
@@ -78,7 +84,7 @@ A user can select files and folders within AppData in File Explorer. The operati
 
 ## Notes for certification
 
-No sign-in, network connection, separate .NET installation, or administrator rights are needed to use the app. Open a new File Explorer window after installation. Launching the executable without a selection shows directions.
+No sign-in, network connection, separate .NET installation, or administrator rights are needed to use the app. Open **Explorer Utils** from Start and verify that it shows directions for using the right-click menu. Close the message and open a new File Explorer window.
 
 1. Create a disposable folder with two subfolders containing sample text files.
 2. Right-click one file and choose **Explorer Utils → Rename · Creation timestamp**. Verify the 15-digit format `yyMMddHHmmssfff`, including the two-digit year, three millisecond digits and unchanged file extension. Choose **Undo last operation**. Repeat with **Rename · First word + creation time** and check that the same timestamp follows the first word.

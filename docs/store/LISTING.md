@@ -39,8 +39,15 @@ Initial release with date-based renaming, duplicate removal, folder organization
 
 ## Listing assets
 
-- `Desktop.png` — Folder commands, a rename in progress and a completed duplicate scan
-- `AppTile.png` — 300 × 300 transparent app tile
+Upload the five 1920 × 1080 desktop screenshots in this order.
+
+1. [01-folder-commands.png](01-folder-commands.png) — Folder commands, rename progress and duplicate results
+2. [02-batch-rename.png](02-batch-rename.png) — File Explorer context menu and batch rename
+3. [03-duplicate-scan.png](03-duplicate-scan.png) — Duplicate scan in progress
+4. [04-review-duplicates.png](04-review-duplicates.png) — Completed scan in dark and light modes
+5. [05-recycle-bin.png](05-recycle-bin.png) — Final count of copies sent to the Recycle Bin
+
+Use [AppTile.png](AppTile.png) for the 300 × 300 transparent app tile and [explorer-utils-hero-3840x2160.png](explorer-utils-hero-3840x2160.png) for the 3840 × 2160 hero image.
 
 ## Support and privacy
 

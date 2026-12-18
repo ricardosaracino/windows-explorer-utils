@@ -24,7 +24,7 @@ The installer builds into `bin\Package`, copies the app to `%LOCALAPPDATA%\Progr
 
 **Duplicate removal asks for confirmation.** Renaming, moving, cleanup and undo start immediately. Try them on a folder of sample files first.
 
-See the [file context menu](docs/menu.png) and an [example of the folder menu](docs/commands.png).
+See the [file context menu](docs/store/02-batch-rename.png) and an [example of the folder menu](docs/store/01-folder-commands.png).
 
 | Where you right-click       | What a rename affects                       | Duplicates, move and cleanup |
 |-----------------------------|---------------------------------------------|------------------------------|
@@ -66,11 +66,11 @@ For example, if three photos have identical contents, **Remove · Old duplicates
 
 **Finding duplicates** shows the current filename above the progress bar and the running counts below it. **Cancel**, **Esc** or closing the window stops the scan without changing files.
 
-![Finding duplicates while checking a file, with the running count below the progress bar](docs/finding-duplicates.png)
+![Finding duplicates while checking a file, with the running count below the progress bar](docs/store/03-duplicate-scan.png)
 
-At 100%, the counts stay in the same window. With [zero duplicates](docs/no-duplicates.png), choose **Close**. When there are matches, **Cancel** has focus in both [light mode](docs/duplicates-light.png) and dark mode. Hover over **Delete** to see how much data will move to the Recycle Bin and which copy stays.
+At 100%, the counts stay in the same window. With zero duplicates, choose **Close**. When there are matches, **Cancel** has focus in both light and dark modes. Hover over **Delete** to see how much data will move to the Recycle Bin and which copy stays.
 
-![Finding duplicates at 100% with the final counts below the progress bar and Delete and Cancel buttons](docs/duplicates.png)
+![Completed duplicate scans in dark and light modes with the final counts and Delete and Cancel buttons](docs/store/04-review-duplicates.png)
 
 Choose **Cancel** to leave the files alone or **Delete** to send the extra copies to the Windows Recycle Bin. Explorer Utils verifies each pair again and protects the retained file from changes while Windows recycles its duplicate. If a file has changed or Windows signals permanent deletion, the operation stops. You can [undo](#undo) copies already recycled.
 
@@ -82,9 +82,9 @@ Choose **Cancel** to leave the files alone or **Delete** to send the extra copie
 
 ### Progress
 
-![Progress dialog showing the original and new filenames, a progress bar, and a Dismiss button](docs/progress.png)
+![Progress dialog showing the original and new filenames, a progress bar, and a Dismiss button](docs/store/02-batch-rename.png)
 
-**Dismiss** hides the window while an operation continues. After you choose **Delete**, the [final Recycle Bin count](docs/recycled.png) stays visible until you close the window. Rename, move, cleanup and undo windows close automatically. Errors appear separately, even if you dismissed the window. Only one batch runs at a time per user session.
+**Dismiss** hides the window while an operation continues. After you choose **Delete**, the [final Recycle Bin count](docs/store/05-recycle-bin.png) stays visible until you close the window. Rename, move, cleanup and undo windows close automatically. Errors appear separately, even if you dismissed the window. Only one batch runs at a time per user session.
 
 ## Undo
 
@@ -149,7 +149,7 @@ $sdk = if (Test-Path .\bin\Toolchain\dotnet\dotnet.exe) { '.\bin\Toolchain\dotne
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build-Store.ps1 -Preview
 ```
 
-For a release, follow the [submission guide](docs/store/SUBMISSION.md) to configure the reserved identity and build a verified `.msixupload`. The guide includes the [listing copy](docs/store/LISTING.md), screenshot, and certification steps.
+For a release, follow the [submission guide](docs/store/SUBMISSION.md) to configure the reserved identity and build a verified `.msixupload`. The guide includes the [listing copy and images](docs/store/LISTING.md), along with certification steps.
 
 ## Credits and license
 
