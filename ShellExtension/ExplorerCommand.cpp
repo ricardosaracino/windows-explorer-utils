@@ -19,9 +19,9 @@ struct Command {
     bool folderOnly = false;
 };
 
-// The Windows 11 flyout skips untitled separators. Give them a disabled line label
-// and retain ECF_ISSEPARATOR for menus that draw native separators.
-static constexpr WCHAR divider[] = L"────────────────────────";
+// The Windows 11 flyout skips untitled separators. Make the disabled line the
+// widest label so it spans the text area. Classic menus honor ECF_ISSEPARATOR.
+static constexpr WCHAR divider[] = L"───────────────────────────";
 
 // The ID is part of the canonical GUID. Keep it stable when inserting or reordering commands.
 static constexpr Command commands[] = {
