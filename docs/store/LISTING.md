@@ -18,7 +18,7 @@ To bring files up from nested folders, choose Move files to current folder. Foll
 
 Rename, move and cleanup commands start immediately. When you select a folder, these commands include its subfolders. Watch the progress or dismiss the window while the operation finishes. Choose Undo last operation to reverse the most recent batch, including copies still in the Recycle Bin. Undo checks file size and modification time and leaves occupied destinations untouched.
 
-Explorer Utils works locally without an account. Find it in File Explorer after installation.
+Explorer Utils works locally without an account. Find it in File Explorer after installation. Choose files and folders outside the Local and Roaming AppData folders.
 
 ## Features
 
@@ -32,10 +32,6 @@ Explorer Utils works locally without an account. Find it in File Explorer after 
 ## Keywords
 
 batch rename, file organizer, timestamp, context menu, empty folders, move files, duplicate files
-
-## What's new in 1.0
-
-Initial release with date-based renaming, duplicate removal, folder organization, progress, and undo.
 
 ## Listing assets
 

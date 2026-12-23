@@ -22,6 +22,11 @@ internal sealed class FileOperations(string historyFolder, Action<OperationProgr
 
         try {
 
+            // Check the full selection before starting a batch, including mixed selections.
+            foreach (var path in paths) {
+                FilePlan.CheckUserPath(path);
+            }
+
             if (action == FileAction.Undo) {
                 if (!history.UndoBatch(Restore)) {
                     description = "There are no operations to undo.";
@@ -177,11 +182,13 @@ internal sealed class FileOperations(string historyFolder, Action<OperationProgr
 
         try {
 
+            FilePlan.CheckUserPath(original);
             FilePlan.CheckParents(original);
 
             if (change.NewPath is null) {
                 Directory.CreateDirectory(original);
             } else {
+                FilePlan.CheckUserPath(change.NewPath);
                 FilePlan.CheckParents(change.NewPath);
 
                 // Explorer Ctrl+Z may have already reverted this entry.

@@ -68,25 +68,23 @@ This archive is for Microsoft Store submission. [Microsoft signs the distributed
 
 - On a clean Windows 11 x64 test machine, install the signed test copy. Avoid installing the developer and Store versions together because both register the same Explorer command. Run the [Windows App Certification Kit](https://learn.microsoft.com/en-us/windows/uwp/debug-test-perf/windows-app-certification-kit) and complete the manual checks below.
 - Publish the privacy policy and check that both URLs in the listing open without signing in.
-- Upload the verified `.msixupload` to the reserved product and check the identity, version, language and processor architecture shown by Partner Center.
+- Upload the verified `.msixupload` to the reserved product and check the identity, version, language and processor architecture shown by Partner Center. For a corrected submission, remove the rejected package from the draft. If Partner Center reports a [duplicate package full name](https://learn.microsoft.com/en-us/windows/apps/publish/fix-submission-failures), choose a new version in the local configuration and rebuild.
 - Replace the [desktop screenshots](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/screenshots-and-images) in numbered order, then add the app tile and hero image from `Listing`. Review the listing copy, support and privacy URLs, category, markets, pricing, age ratings, availability and release timing.
-- Supply the capability explanations and testing notes below. Review validation results before submitting for certification.
+- Confirm that **runFullTrust** is the only restricted capability. Clear any previous request for **unvirtualizedResources**. Supply the explanation and testing notes below. Leave **What's new** blank for the first submission.
 
-## Restricted capability explanations
+## Restricted capability
+
+The build checks the unpacked MSIX for a single capability and [default MSIX virtualization](https://learn.microsoft.com/en-us/windows/msix/desktop/flexible-virtualization). Use the following explanation in Partner Center.
 
 ### runFullTrust
 
 Explorer Utils uses a native desktop File Explorer command and a Windows Forms executable. The executable uses Windows Shell file operations to rename or move selected files, record undo information, and show progress. Duplicate removal compares file contents locally and sends extra copies to the Recycle Bin after confirmation. Folder cleanup removes empty directories only. The app works with the current user's permissions and requests no elevation.
 
-### unvirtualizedResources
-
-A user can select files and folders within AppData in File Explorer. The operation and subsequent undo must affect the paths Explorer displays. Disabling file system write virtualization prevents changes from going into a private package copy. The local undo records are also stored at a stable path. Registry virtualization remains enabled.
-
 ## Notes for certification
 
 No sign-in, network connection, separate .NET installation, or administrator rights are needed to use the app. Open **Explorer Utils** from Start and verify that it shows directions for using the right-click menu. Close the message and open a new File Explorer window.
 
-1. Create a disposable folder with two subfolders containing sample text files.
+1. Create a disposable folder in Documents with two subfolders containing sample text files.
 2. Right-click one file and choose **Explorer Utils → Rename · Creation timestamp**. Verify the 15-digit format `yyMMddHHmmssfff`, including the two-digit year, three millisecond digits and unchanged file extension. Choose **Undo last operation**. Repeat with **Rename · First word + creation time** and check that the same timestamp follows the first word.
 3. Right-click the folder background. Choose **Move files to current folder** and check that both files move up. **Dismiss** hides the progress window while work continues.
 4. Choose **Remove empty subdirectories**. Verify that the two empty folders disappear.
@@ -95,4 +93,5 @@ No sign-in, network connection, separate .NET installation, or administrator rig
 7. Create a nonempty text file in the top folder, then make a copy with a different name. Run the same command. Check that **Finding duplicates** stays open at 100% with **2 of 2 files checked · 1 duplicate found** below the bar. Press **Esc** and verify both files remain.
 8. Run the command again, choose **Delete** and verify that the older file remains in the folder and the newer copy is in the Recycle Bin. Use **Undo last operation** to restore the copy. If creation times match, the first filename alphabetically stays in the folder.
 9. Add a character to one of the two files and scan again. Check for **0 duplicates found**. Right-click a ZIP file and confirm that rename and undo are available while folder-only actions are hidden.
-10. Uninstall via **Settings → Apps → Installed apps** and check the menu in a new window. Undo records can remain as described in the privacy policy.
+10. Try renaming a disposable file under `%LOCALAPPDATA%` or `%APPDATA%`. Verify that the app explains the restriction and leaves the file unchanged.
+11. Uninstall via **Settings → Apps → Installed apps** and check the menu in a new window. Windows normally removes the Store app's private undo history.

@@ -5,9 +5,8 @@
   xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
   xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
   xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
-  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap com desktop4 desktop5 desktop6 rescap">
+  IgnorableNamespaces="uap com desktop4 desktop5 rescap">
   <Identity
     Name="RicardoSaracino.ExplorerUtils"
     Publisher="CN=Ricardo Saracino"
@@ -18,8 +17,6 @@
     <DisplayName>Explorer Utils</DisplayName>
     <PublisherDisplayName>Ricardo Saracino</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
-    <!-- File operations and undo must see the same AppData paths as Explorer. -->
-    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
   </Properties>
 
   <Dependencies>
@@ -71,6 +68,5 @@
 
   <Capabilities>
     <rescap:Capability Name="runFullTrust" />
-    <rescap:Capability Name="unvirtualizedResources" />
   </Capabilities>
 </Package>

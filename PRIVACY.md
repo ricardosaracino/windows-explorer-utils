@@ -14,9 +14,11 @@ Explorer Utils uses Windows to carry out file operations. If you work in a share
 
 ## Undo history
 
-Explorer Utils keeps up to ten nonempty batches of changes in `%LOCALAPPDATA%\ExplorerUtils\History`. These records include original and new paths (including Recycle Bin paths), file sizes, and modification times. They contain no copies of your file contents or hashes. Undo removes restored entries and keeps entries you can retry, such as a file with an occupied destination. If a record is unreadable, it stays on your PC.
+Explorer Utils keeps up to ten nonempty batches of changes on your PC. These records include original and new paths (including Recycle Bin paths), file sizes, and modification times. They contain no copies of your file contents or hashes. Undo removes restored entries and keeps entries you can retry, such as a file with an occupied destination. If a record is unreadable, it stays on your PC.
 
-History can remain after uninstalling. To clear it, wait for all operations to finish, open the history folder in File Explorer, and delete its `Batch-*.jsonl` files. This removes the app’s ability to undo those changes. Windows maintains its own separate undo history.
+The app writes to `%LOCALAPPDATA%\ExplorerUtils\History`. Windows can redirect new records to the app's private storage under `%LOCALAPPDATA%\Packages\<package family name>\LocalCache\Local\ExplorerUtils\History`. Windows normally removes private app data when you uninstall the Store app. Existing records outside the package and data preserved by the source uninstall script can remain.
+
+To clear history, wait for all operations to finish, open the relevant history folder in File Explorer, and delete its `Batch-*.jsonl` files. This removes the app’s ability to undo those changes. Windows maintains its own separate undo history.
 
 ## Contact
 

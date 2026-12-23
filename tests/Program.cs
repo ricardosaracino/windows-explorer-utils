@@ -23,6 +23,7 @@ internal static class Program
             MoveAndRestore();
             Cleanup();
             AvoidLinks();
+            AppDataTargets();
             AlreadyUndone();
             MixedHistory();
             LateCollision();
@@ -249,6 +250,42 @@ internal static class Program
         Check(File.Exists(untouched) && !File.Exists(original) && Updates[^1].Total == 1, "Incorrect recursion.");
         Run(FileAction.Undo);
         Console.WriteLine("PASS  Recursive rename, overlapping selections and traversal boundaries");
+    }
+
+    private static void AppDataTargets()
+    {
+        const string warning = "Windows can redirect changes";
+        var ordinary = Path.Combine(Root, "selection.txt");
+        File.WriteAllText(ordinary, "unchanged");
+        foreach (var special in new[]
+                 {
+                     Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolder.ApplicationData
+                 })
+        {
+            var root = Environment.GetFolderPath(special);
+            var path = Path.Combine(root, Path.GetRandomFileName());
+            Check(FilePlan.IsProtected(root, History), "Recursion can enter AppData.");
+            FilePlan.CheckUserPath(root + "Backup");
+            var mixed = Execute(FileAction.ModifiedFull, ordinary, path);
+            Check(mixed.Count == 1 && mixed[0].Contains(warning) && File.Exists(ordinary),
+                "A mixed selection changed files before checking all paths.");
+            foreach (var action in new[]
+                     {
+                         FileAction.CreatedFull, FileAction.Move, FileAction.Clean, FileAction.RemoveOldCreated
+                     })
+            {
+                var errors = Execute(action, path);
+                Check(errors.Count == 1 && errors[0].Contains(warning), $"{action} accepted an AppData path.");
+            }
+
+            new UndoHistory(History).RecordBatch(record => record(new Change(path, null)));
+            var undo = Execute(FileAction.Undo);
+            Check(undo.Count == 1 && undo[0].Contains(warning) && !Directory.Exists(path),
+                "Undo recreated a potentially redirected folder.");
+            File.Delete(Directory.GetFiles(History).Single());
+        }
+
+        Console.WriteLine("PASS  AppData selection, recursion, duplicate scan and undo boundaries");
     }
 
     private static void AlreadyUndone()

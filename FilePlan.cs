@@ -79,6 +79,11 @@ internal sealed class FilePlan(FileAction action, string historyFolder, Action<s
     internal const FileAttributes
         Excluded = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint;
 
+    private static readonly string[] AppDataRoots = [
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)
+    ];
+
     private readonly HashSet<string> visited = new(Paths);
     private readonly HashSet<string> reserved = new(Paths);
     private readonly Dictionary<string, int> suffixes = new(Paths);
@@ -127,6 +132,20 @@ internal sealed class FilePlan(FileAction action, string historyFolder, Action<s
         return changes;
     }
 
+    // MSIX can redirect newly created items, including folders recreated during undo.
+    // This restriction applies to user targets only. UndoHistory writes its own app data.
+    internal static void CheckUserPath(string path) {
+
+        var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+
+        if (AppDataRoots.Any(root => root.Length > 0 && (Paths.Equals(fullPath, root) ||
+                                                         fullPath.StartsWith(root + Path.DirectorySeparatorChar,
+                                                             StringComparison.OrdinalIgnoreCase)))) {
+            throw new IOException(
+                "Choose a location outside Local or Roaming AppData. Windows can redirect changes there.");
+        }
+    }
+
     internal static void CheckParents(string path) {
 
         for (var parent = Directory.GetParent(path); parent is not null; parent = parent.Parent) {
@@ -138,6 +157,7 @@ internal sealed class FilePlan(FileAction action, string historyFolder, Action<s
 
     internal static bool IsProtected(string folder, string historyFolder) =>
         Paths.Equals(folder, historyFolder) ||
+        AppDataRoots.Contains(folder, Paths) ||
         Paths.Equals(folder, Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory));
 
     private void Visit(DirectoryInfo directory, bool root) {

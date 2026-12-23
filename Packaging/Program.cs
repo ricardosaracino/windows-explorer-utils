@@ -255,6 +255,17 @@ static void VerifyPackage(string package, string unpacked) {
         }
     }
 
+    // Check the manifest Windows receives, including any changes made during packaging.
+    var manifest = XElement.Load(Combine(unpacked, "AppxManifest.xml"));
+    XNamespace restricted = "http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities";
+    var capabilities = manifest.Elements(manifest.Name.Namespace + "Capabilities").Elements().ToArray();
+
+    if (capabilities is not [var capability] || capability.Name != restricted + "Capability" ||
+        (string?)capability.Attribute("Name") != "runFullTrust" ||
+        manifest.Descendants().Any(element => element.Name.LocalName is "FileSystemWriteVirtualization" or "RegistryWriteVirtualization")) {
+        throw new InvalidDataException("Store packages must request only runFullTrust and use default MSIX virtualization.");
+    }
+
     using var runtime = JsonDocument.Parse(File.ReadAllText(Combine(unpacked, "ExplorerUtils.runtimeconfig.json")));
     var options = runtime.RootElement.GetProperty("runtimeOptions");
 

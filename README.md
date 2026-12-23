@@ -35,6 +35,8 @@ See the [file context menu](docs/store/02-batch-rename.png) and an [example of t
 
 Renaming leaves folder names unchanged. ZIP archives count as files, even when Explorer can open them like folders. Explorer Utils skips hidden and system items, symbolic links, junctions, other reparse points, and its own installation and undo history folders. If a selection exceeds the Windows command-line limit, select fewer items at a time.
 
+Choose files and folders outside `%LOCALAPPDATA%` and `%APPDATA%`. Windows can redirect new items there to private app storage. Explorer Utils excludes these locations so that changes and undo remain visible in File Explorer.
+
 ### Rename formats
 
 All six commands use `yyMMddHHmmssfff` for the local **creation time** or **last modified time**. The 15-digit timestamp starts with a two-digit year and ends with three millisecond digits, including leading zeros. A time ending in `.007` produces `007`, and `.1239` produces `123`. Renaming preserves the file’s extension and timestamps.
@@ -92,7 +94,7 @@ Choose **Cancel** to leave the files alone or **Delete** to send the extra copie
 - **Ctrl+Z in File Explorer** reverses a rename, move or duplicate removal if it is the latest action on Windows’ undo stack.
 - **Recycle Bin → Restore** brings back individual copies. If Windows has removed a copy from the bin, Explorer Utils reports the missing item and drops that entry so you can undo earlier batches.
 
-Explorer Utils keeps its own history of up to ten nonempty batches in `%LOCALAPPDATA%\ExplorerUtils\History`. It records paths, file sizes, and modification times. It stores no copies of file contents. If an operation stops midway, the changes that were recorded are still available to undo.
+Explorer Utils keeps its own [local history](PRIVACY.md#undo-history) of up to ten nonempty batches. It records paths, file sizes, and modification times. It stores no copies of file contents. If an operation stops midway, the changes that were recorded are still available to undo.
 
 Before restoring anything, Explorer Utils reads the whole batch. If an entry is incomplete or contains a relative path, Undo stops and identifies the affected record. To reach an older batch, wait for the app to close and move the affected record out of the history folder. Keep it for reference.
 
@@ -110,7 +112,7 @@ This removes the menu registration and preserves the installed files and undo hi
 
 Open [windows-explorer-utils.sln](windows-explorer-utils.sln) in Rider or Visual Studio. The [C++ shell extension](ShellExtension/ExplorerCommand.cpp) implements [IExplorerCommand](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/integrate-packaged-app-with-file-explorer) and passes selected paths to the C# Windows Forms app. Explorer supports [one level of subcommands](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-iexplorercommand-enumsubcommands), so dividers group the commands in a single flyout.
 
-The app queues rename, move and recycling batches through [IFileOperation](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifileoperation-setoperationflags). The shell extension assigns each command a stable ID so inserting or moving menu items preserves existing command identities. The package runs as the current user with file-system write virtualization disabled so the app and Explorer see the same AppData paths.
+The app queues rename, move and recycling batches through [IFileOperation](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifileoperation-setoperationflags). The shell extension assigns each command a stable ID so inserting or moving menu items preserves existing command identities. The package runs as the current user, declares only `runFullTrust` and uses [default MSIX virtualization](https://learn.microsoft.com/en-us/windows/msix/desktop/flexible-virtualization).
 
 To build without installing, run `Build.ps1`. To register an existing build, run `Install.ps1 -SkipBuild`. For a custom compiler location, set `VCToolsInstallDir` or put the MSVC version directory containing `bin\Hostx64\x64\cl.exe` in `bin\VCToolsInstallDir.txt`.
 

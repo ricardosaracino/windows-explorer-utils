@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [1.0.0.0] - Draft
+
 ### Added
 
 - Access Explorer Utils from the Windows 11 context menu for files, folders, and empty space inside a folder.
@@ -34,6 +36,7 @@
 
 ### Breaking Changes
 
+- Choose files and folders outside the current user's Local and Roaming AppData folders. Explorer Utils excludes these locations from file operations and undo because Windows can redirect new items to private storage.
 - All six rename commands now use `yyMMddHHmmssfff`, with a two-digit year and three digits for milliseconds. Update scripts that parse filenames from earlier source builds to expect 15 timestamp digits.
 
 ### Technical Changes
@@ -42,5 +45,6 @@
 - Add per-user installation and removal scripts for Windows 11 x64. To update a source installation, wait for active operations to finish and rerun `Install.ps1`.
 - Rename the solution and projects to `windows-explorer-utils`. Keep local builds on .NET 9 and bundle the .NET 10 Windows Desktop runtime in Store packages.
 - Automate MSIX preview and submission builds, package validation, symbol generation, and checksums. Enable Control Flow Guard for the native Store extension.
+- Remove the denied `unvirtualizedResources` capability and restore default MSIX file virtualization. Verify that the packaged manifest requests only `runFullTrust`. Windows normally removes private undo records when the Store app is uninstalled.
 - Add a privacy policy, Store submission guide, and listing artwork. Release builds validate and copy five screenshots, the app tile, and the hero image.
 - Add console tests for rename formats, filename collisions, folder traversal, duplicate detection, cancellation, and undo recovery. An optional integration check recycles and restores disposable files.
