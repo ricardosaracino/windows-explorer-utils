@@ -91,7 +91,7 @@ internal sealed class FileOperations(string historyFolder, Action<OperationProgr
                 return;
             }
 
-            ShellBatch.Execute(changes, shellUndo, Start, change => {
+            ShellBatch.Execute(action, changes, shellUndo, Start, change => {
 
                 record(change);
                 Changed(change);
@@ -192,7 +192,7 @@ internal sealed class FileOperations(string historyFolder, Action<OperationProgr
                 FilePlan.CheckParents(change.NewPath);
 
                 // Explorer Ctrl+Z may have already reverted this entry.
-                if (!Path.Exists(change.NewPath) && change.Matches(original)) {
+                if (!change.Exists(change.NewPath) && change.Matches(original)) {
                     return true;
                 }
 
@@ -211,7 +211,7 @@ internal sealed class FileOperations(string historyFolder, Action<OperationProgr
                     throw new IOException("The file has changed or is missing.");
                 }
 
-                if (Path.Exists(original)) {
+                if (change.Exists(original)) {
                     throw new IOException($"The original path is occupied. {original}");
                 }
 

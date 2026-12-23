@@ -105,6 +105,7 @@ internal sealed class ProgressDialog : Form {
         heading.Text = action switch {
             FileAction.Move => "Moving files",
             FileAction.Clean => "Removing empty folders",
+            FileAction.NormalizeExtensions => "Normalizing file extensions",
             FileAction.Undo => "Undoing last operation",
             _ when scanning => "Finding duplicates",
             _ => "Renaming files"

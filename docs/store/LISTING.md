@@ -10,7 +10,9 @@ Rename files by date, recycle duplicates and organize folders from the Windows 1
 
 Give a folder of photos a consistent naming scheme or bring scattered downloads together in one place. Right-click files, a folder, or empty space in File Explorer and choose Explorer Utils.
 
-Use the creation time or last modified time on its own, after the first word of the filename, or after the parent folder name. Every timestamp starts with a two-digit year and ends with three digits for milliseconds. Explorer Utils keeps file extensions and adds a number when a name is already taken.
+Use the creation time or last modified time on its own, after the first word of the filename, or after the parent folder name. Every timestamp starts with a two-digit year and ends with three digits for milliseconds. These commands keep the original extension and add a number when a name is already taken.
+
+Choose Normalize file extensions to change Notes.PDF to Notes.pdf or bring JPEG photos together under .jpg. This changes filenames only, preserving the original image quality. If Photo.jpg already exists, Photo.JPEG becomes Photo (1).jpg.
 
 Find byte-for-byte copies in one folder, even when their names differ. Photos saved with different compression or metadata stay separate. Keep the oldest or newest copy by creation or modified time. The scan skips subfolders and shows the final count in the same window, even when there are no matches. Choose Delete to send extra copies to the Windows Recycle Bin or Cancel to leave them in place.
 
@@ -23,6 +25,7 @@ Explorer Utils works locally without an account. Find it in File Explorer after 
 ## Features
 
 - Six ways to rename files using creation or modification time
+- Lowercase file extensions and use .jpg for JPEG variants such as .jpeg and .jfif
 - Review exact duplicates in one folder and recycle extra copies after confirmation
 - Move nested files into one folder without replacing names already in use
 - Remove empty subdirectories while keeping the starting folder

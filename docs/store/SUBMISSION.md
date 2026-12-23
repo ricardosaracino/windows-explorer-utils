@@ -94,4 +94,5 @@ No sign-in, network connection, separate .NET installation, or administrator rig
 8. Run the command again, choose **Delete** and verify that the older file remains in the folder and the newer copy is in the Recycle Bin. Use **Undo last operation** to restore the copy. If creation times match, the first filename alphabetically stays in the folder.
 9. Add a character to one of the two files and scan again. Check for **0 duplicates found**. Right-click a ZIP file and confirm that rename and undo are available while folder-only actions are hidden.
 10. Try renaming a disposable file under `%LOCALAPPDATA%` or `%APPDATA%`. Verify that the app explains the restriction and leaves the file unchanged.
-11. Uninstall via **Settings → Apps → Installed apps** and check the menu in a new window. Windows normally removes the Store app's private undo history.
+11. In a separate sample folder, create `Notes.TXT` and two copies of a JPEG named `Photo.jpg` and `Photo.JPEG`. Choose **Normalize file extensions** on the folder. Verify that it contains `Notes.txt`, `Photo.jpg`, and `Photo (1).jpg`. Choose **Undo last operation** and check the exact original spelling of all three names.
+12. Uninstall via **Settings → Apps → Installed apps** and check the menu in a new window. Windows normally removes the Store app's private undo history.

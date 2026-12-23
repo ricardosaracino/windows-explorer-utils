@@ -33,7 +33,7 @@ static constexpr Command commands[] = {
     {5, L"Rename · First word + modified time", L"ModifiedFirst"},
     {6, L"Rename · Parent folder + modified time", L"ModifiedParent"},
     {7, L"Rename · Modified timestamp", L"ModifiedFull"},
-    {8, divider, nullptr, ECF_ISSEPARATOR, true},
+    {8, divider, nullptr, ECF_ISSEPARATOR},
     {13, L"Remove · Old duplicates by creation time", L"RemoveOldCreated", ECF_DEFAULT, true},
     {14, L"Remove · New duplicates by creation time", L"RemoveNewCreated", ECF_DEFAULT, true},
     {15, divider, nullptr, ECF_ISSEPARATOR, true},
@@ -42,6 +42,7 @@ static constexpr Command commands[] = {
     {18, divider, nullptr, ECF_ISSEPARATOR, true},
     {9, L"Move files to current folder", L"Move", ECF_DEFAULT, true},
     {10, L"Remove empty subdirectories", L"Clean", ECF_DEFAULT, true},
+    {19, L"Normalize file extensions", L"NormalizeExtensions"},
     {11, divider, nullptr, ECF_ISSEPARATOR},
     {12, L"Undo last operation", L"Undo"},
 };

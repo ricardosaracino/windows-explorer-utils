@@ -20,6 +20,8 @@ internal static class Program
             RenameFormats();
             MillisecondPrecision();
             DuplicateNames();
+            NormalizeExtensions();
+            ExtensionCollisions();
             MoveAndRestore();
             Cleanup();
             AvoidLinks();
@@ -181,6 +183,88 @@ internal static class Program
         Console.WriteLine("PASS  Multi-selection, duplicate allocation and grouped undo");
     }
 
+    private static void NormalizeExtensions()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(Input, "Extensions")).FullName;
+        var nested = Directory.CreateDirectory(Path.Combine(folder, "Do.Not.Rename")).FullName;
+        string[] extensions = ["JPG", "JpEg", "jpe", "JfIf", "JIF", "jFi", "JIFF"];
+        var photos = extensions.Select(ext => Path.Combine(folder, $"Photo 海.{ext}.{ext}")).ToArray();
+        foreach (var photo in photos)
+        {
+            File.WriteAllText(photo, photo);
+        }
+
+        var created = File.GetCreationTimeUtc(photos[0]);
+        var modified = File.GetLastWriteTimeUtc(photos[0]);
+        string[] other = ["Backup.TAR.GZ", "Scan.JP2", "Image.GIF", "ReadMe", ".ENV", "keep.jpg", "skip.JPEG"];
+        foreach (var name in other)
+        {
+            File.WriteAllText(Path.Combine(nested, name), name);
+        }
+
+        File.SetAttributes(Path.Combine(nested, "skip.JPEG"), FileAttributes.Hidden);
+        Run(FileAction.NormalizeExtensions, photos);
+        Check(Updates[^1].Total == photos.Length && Directory.GetFiles(nested).Contains(Path.Combine(nested, other[0])),
+            "Normalization went outside the selection.");
+        // File.Exists alone accepts either casing on Windows.
+        var renamed = Directory.GetFiles(folder);
+        foreach (var photo in photos)
+        {
+            var target = Path.ChangeExtension(photo, ".jpg");
+            Check(renamed.Contains(target) && File.ReadAllText(target) == photo, $"Incorrect JPEG rename for {photo}.");
+        }
+
+        var first = Path.ChangeExtension(photos[0], ".jpg");
+        Check(File.GetCreationTimeUtc(first) == created && File.GetLastWriteTimeUtc(first) == modified,
+            "Timestamps changed.");
+        Run(FileAction.NormalizeExtensions, folder, Path.Combine(nested, other[0]));
+        string[] expected = ["Backup.TAR.gz", "Scan.jp2", "Image.gif", "ReadMe", ".ENV", "keep.jpg", "skip.JPEG"];
+        Check(Updates[^1].Total == 3 &&
+              Directory.GetFiles(nested).Select(Path.GetFileName).ToHashSet().SetEquals(expected),
+            "Only the last extension of each eligible file should change.");
+        Run(FileAction.NormalizeExtensions, folder);
+        Check(Updates[^1].Total == 0 && Directory.GetFiles(History).Length == 2, "A no-op added an undo batch.");
+        Run(FileAction.Undo);
+        Check(Directory.GetFiles(nested).Select(Path.GetFileName).ToHashSet().SetEquals(other),
+            "Undo did not restore exact extension casing.");
+
+        var changed = Path.ChangeExtension(first, ".JpG");
+        File.Move(first, changed);
+        Check(Execute(FileAction.Undo).Count == 1 && Directory.GetFiles(folder).Contains(changed),
+            "Undo changed a file that had been renamed again.");
+        File.Move(changed, first);
+        Run(FileAction.Undo);
+        Check(Directory.GetFiles(folder).ToHashSet().SetEquals(photos), "Undo lost the original JPEG names.");
+        Console.WriteLine(
+            "PASS  JPEG variants, lowercase final extensions, selection, recursion, no-op and exact undo");
+    }
+
+    private static void ExtensionCollisions()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(Input, "Extension collisions")).FullName;
+        string[] names = ["Photo.JPEG", "Photo.jif", "Photo.JPG", "Photo (1).jpg"];
+        var files = names.Select(name => Path.Combine(folder, name)).ToArray();
+        foreach (var file in files)
+        {
+            File.WriteAllText(file, Path.GetFileName(file));
+        }
+
+        Run(FileAction.NormalizeExtensions, files);
+        string[] expected = ["Photo (2).jpg", "Photo (3).jpg", "Photo.jpg", "Photo (1).jpg"];
+        var renamed = Directory.GetFiles(folder);
+        for (var i = 0; i < names.Length; i++)
+        {
+            var path = Path.Combine(folder, expected[i]);
+            Check(renamed.Contains(path) && File.ReadAllText(path) == names[i], "JPEG collision lost a name or file.");
+        }
+
+        File.Move(Path.Combine(folder, "Photo.jpg"), files[2]);
+        Run(FileAction.Undo);
+        Check(Directory.GetFiles(folder).ToHashSet().SetEquals(files) && !Directory.GetFiles(History).Any(),
+            "External case-only undo was not reconciled.");
+        Console.WriteLine("PASS  Existing and planned .jpg collisions and external case-only undo");
+    }
+
     private static void MoveAndRestore()
     {
         string folder = Directory.CreateDirectory(Path.Combine(Input, "Flatten")).FullName;
@@ -271,7 +355,8 @@ internal static class Program
                 "A mixed selection changed files before checking all paths.");
             foreach (var action in new[]
                      {
-                         FileAction.CreatedFull, FileAction.Move, FileAction.Clean, FileAction.RemoveOldCreated
+                         FileAction.CreatedFull, FileAction.NormalizeExtensions, FileAction.Move, FileAction.Clean,
+                         FileAction.RemoveOldCreated
                      })
             {
                 var errors = Execute(action, path);

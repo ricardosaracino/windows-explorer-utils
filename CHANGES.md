@@ -7,7 +7,8 @@
 ### Added
 
 - Access Explorer Utils from the Windows 11 context menu for files, folders, and empty space inside a folder.
-- Rename selected files or entire folder trees by creation or modification time. Use the timestamp alone or prefix it with the first word of the filename or the parent folder name. Renaming preserves file extensions and timestamps.
+- Rename selected files or entire folder trees by creation or modification time. Use the timestamp alone or prefix it with the first word of the filename or the parent folder name. These six commands preserve file extensions and timestamps.
+- Choose **Normalize file extensions** on selected files or a folder tree to lowercase the final extension. The command maps `.jpg`, `.jpeg`, `.jpe`, `.jfif`, `.jif`, `.jfi`, and `.jiff` to `.jpg` regardless of case. It preserves file contents and timestamps, numbers conflicting names, and lets you undo the whole batch with the original spelling and capitalization.
 - Find exact duplicates in a single folder, even when filenames or extensions differ. Keep the oldest or newest copy by creation or modification time. If times match, the first filename alphabetically wins.
 - Review the duplicate count before sending extra copies to the Recycle Bin. Hover over **Delete** to see the total size and the rule for keeping a copy. Cancel the scan or decline removal to leave files unchanged.
 - Move files from nested folders into the current folder and remove empty subdirectories separately. Renames and moves add numbered suffixes to avoid overwriting files.
@@ -47,4 +48,4 @@
 - Automate MSIX preview and submission builds, package validation, symbol generation, and checksums. Enable Control Flow Guard for the native Store extension.
 - Remove the denied `unvirtualizedResources` capability and restore default MSIX file virtualization. Verify that the packaged manifest requests only `runFullTrust`. Windows normally removes private undo records when the Store app is uninstalled.
 - Add a privacy policy, Store submission guide, and listing artwork. Release builds validate and copy five screenshots, the app tile, and the hero image.
-- Add console tests for rename formats, filename collisions, folder traversal, duplicate detection, cancellation, and undo recovery. An optional integration check recycles and restores disposable files.
+- Add console tests for timestamp formats, extension normalization, case-only renames, filename collisions, folder traversal, duplicate detection, cancellation, and undo recovery. An optional integration check recycles and restores disposable files.

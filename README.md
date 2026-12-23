@@ -1,8 +1,8 @@
 # Explorer Utils
 
-Rename files by date, send duplicate copies to the Recycle Bin, move files out of nested folders, and remove empty subdirectories from the main Windows 11 context menu. Explorer Utils runs on demand and shows progress in a native Windows dialog.
+Rename files by date, normalize file extensions, send duplicates to the Recycle Bin, move files out of nested folders, and remove empty subdirectories from the main Windows 11 context menu. Explorer Utils runs on demand and shows progress in a native Windows dialog.
 
-[Install from source](#install-from-source) · [Rename formats](#rename-formats) · [Duplicates](#remove-duplicates) · [Undo](#undo) · [Store build](#microsoft-store-build) · [Privacy](PRIVACY.md) · [MIT license](LICENSE)
+[Install from source](#install-from-source) · [Rename formats](#rename-formats) · [File extensions](#normalize-file-extensions) · [Duplicates](#remove-duplicates) · [Undo](#undo) · [Store build](#microsoft-store-build) · [Privacy](PRIVACY.md) · [MIT license](LICENSE)
 
 ![Explorer Utils folder commands alongside a rename in progress and the duplicate count at the end of a scan](docs/windows-explorer-utils.png)
 
@@ -26,7 +26,7 @@ The installer builds into `bin\Package`, copies the app to `%LOCALAPPDATA%\Progr
 
 See the [file context menu](docs/store/02-batch-rename.png) and an [example of the folder menu](docs/store/01-folder-commands.png).
 
-| Where you right-click       | What a rename affects                       | Duplicates, move and cleanup |
+| Where you right-click       | Date renames and extension normalization    | Duplicates, move and cleanup |
 |-----------------------------|---------------------------------------------|------------------------------|
 | One or more files           | Only the selected files                     | Hidden                       |
 | One folder                  | Files in that folder and its subfolders     | Available                    |
@@ -50,6 +50,12 @@ For example, take `Pictures\Summer Vacation.jpg` with a timestamp of December 10
 | Timestamp                 | `261210051300123.jpg`          |
 
 The first word ends at the first space. The parent folder is the file’s immediate containing folder. If the prefix is empty, as with a parent folder at the root of a drive, the name starts with the timestamp. If a name is taken, Explorer Utils adds a number before the extension, such as `Summer 261210051300123 (1).jpg`.
+
+### Normalize file extensions
+
+Choose **Normalize file extensions** to lowercase the final extension on selected files or throughout a folder tree. For example, `Notes.PDF` becomes `Notes.pdf`, and `Backup.TAR.GZ` becomes `Backup.TAR.gz`. Files without an extension and names like `.ENV` stay as they are.
+
+To keep JPEG photos together in Explorer, the command uses `.jpg` for `.jpg`, `.jpeg`, `.jpe`, `.jfif`, `.jif`, `.jfi`, and `.jiff` in any mix of uppercase and lowercase. It uses the filename alone and leaves the file contents and timestamps unchanged. If `Photo.jpg` already exists, `Photo.JPEG` becomes `Photo (1).jpg`. **Undo last operation** restores the original names, including capitalization.
 
 ### Remove duplicates
 
@@ -130,7 +136,7 @@ dotnet run --project .\tests\windows-explorer-utils.Tests.csproj -c Release --no
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build.ps1
 ```
 
-The console tests run real shell operations in disposable folders with isolated history and Explorer undo recording disabled. They cover the six rename commands, four duplicate rules, confirmation, cancellation, collisions, selection scope, moves, cleanup and undo retries. They also check that changed files and permanent deletion are rejected. Run the console project directly to execute these checks. `Build.ps1` compiles the native extension and publishes the development package to `bin\Package` without registering it.
+The console tests run real shell operations in disposable folders with isolated history and Explorer undo recording disabled. They cover the six timestamp formats, extension normalization, four duplicate rules, confirmation, cancellation, collisions, selection scope, moves, cleanup and undo retries. They also check that changed files and permanent deletion are rejected. Run the console project directly to execute these checks. `Build.ps1` compiles the native extension and publishes the development package to `bin\Package` without registering it.
 
 On a local drive with recycling enabled, use the optional integration check to recycle two disposable files, verify that an occupied path blocks a restore, and retry the undo.
 

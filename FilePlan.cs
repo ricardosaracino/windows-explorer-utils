@@ -16,7 +16,8 @@ internal enum FileAction {
     RemoveOldCreated,
     RemoveNewCreated,
     RemoveOldModified,
-    RemoveNewModified
+    RemoveNewModified,
+    NormalizeExtensions
 }
 
 // A recycled file gets its destination from Windows after the shell operation.
@@ -34,6 +35,8 @@ internal sealed record Change(
 
     [JsonIgnore]
     public bool IsRename => FilePlan.Paths.Equals(Path.GetDirectoryName(OriginalPath), Path.GetDirectoryName(NewPath));
+
+    private bool IsCaseOnlyRename => OriginalPath != NewPath && FilePlan.Paths.Equals(OriginalPath, NewPath);
 
     [JsonIgnore]
     public string Description {
@@ -63,12 +66,20 @@ internal sealed record Change(
         }
     }
 
+    // Windows normally resolves both spellings of a case-only rename to the same file.
+    // Ask the directory for the stored name when checking for collisions or an external undo.
+    public bool Exists(string path) => IsCaseOnlyRename
+        ? Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(path)!, Path.GetFileName(path))
+            .Contains(path, StringComparer.Ordinal)
+        : Path.Exists(path);
+
     public bool Matches(string path) {
 
         var file = new FileInfo(path);
 
         return file.Exists && !file.Attributes.HasFlag(FileAttributes.ReparsePoint) &&
-               file.Length == Length && file.LastWriteTimeUtc.Ticks == Modified;
+               file.Length == Length && file.LastWriteTimeUtc.Ticks == Modified &&
+               (!IsCaseOnlyRename || Exists(path));
     }
 }
 
@@ -200,8 +211,20 @@ internal sealed class FilePlan(FileAction action, string historyFolder, Action<s
         }
 
         var folder = moveTarget ?? file.DirectoryName!;
-        var stem = action == FileAction.Move ? Path.GetFileNameWithoutExtension(file.Name) : RenameStem(file);
+        var stem = action is FileAction.Move or FileAction.NormalizeExtensions
+            ? Path.GetFileNameWithoutExtension(file.Name)
+            : RenameStem(file);
         var extension = file.Extension;
+
+        if (action == FileAction.NormalizeExtensions) {
+            var lower = extension.ToLowerInvariant();
+            extension = lower is ".jpeg" or ".jpe" or ".jfif" or ".jif" or ".jfi" or ".jiff" ? ".jpg" : lower;
+
+            if (stem.Length == 0 || extension == file.Extension) {
+                return;
+            }
+        }
+
         var desired = Path.Combine(folder, stem + extension);
         var destination = desired;
         var suffix = suffixes.GetValueOrDefault(desired);
@@ -215,6 +238,10 @@ internal sealed class FilePlan(FileAction action, string historyFolder, Action<s
 
         while (reserved.Contains(destination) || Path.Exists(destination)) {
             if (Paths.Equals(file.FullName, destination)) {
+                if (action == FileAction.NormalizeExtensions) {
+                    break;
+                }
+
                 return;
             }
 

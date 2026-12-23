@@ -6,7 +6,7 @@ namespace ExplorerUtils;
 internal static class ShellBatch {
 
     // Queue the entire batch on the same STA and call PerformOperations once for Explorer's undo stack.
-    public static void Execute(List<Change> changes, bool shellUndo, Action<Change> starting,
+    public static void Execute(FileAction action, List<Change> changes, bool shellUndo, Action<Change> starting,
         Action<Change> success, Action<string, Exception> failed) {
 
         var operation = new IFileOperation();
@@ -17,9 +17,13 @@ internal static class ShellBatch {
 
             // Do not let the shell implicitly move or rename a web page's companion folder.
             var flags = Silent | NoErrorUi | NoConnectedElements;
-            flags |= changes.Any(change => change.Duplicate is not null)
-                ? RecycleOnDelete | WantNukeWarning | NoRecursion
-                : RenameOnCollision | PreserveFileExtensions;
+            flags |= action switch {
+                // With PreserveFileExtensions the shell silently keeps the old extension.
+                FileAction.NormalizeExtensions => RenameOnCollision,
+                _ when changes.Any(change => change.Duplicate is not null) =>
+                    RecycleOnDelete | WantNukeWarning | NoRecursion,
+                _ => RenameOnCollision | PreserveFileExtensions
+            };
             operation.SetOperationFlags(shellUndo ? flags | AllowUndo | AddUndoRecord : flags);
 
             foreach (var change in changes) {
@@ -105,7 +109,7 @@ internal static class ShellBatch {
 
             if (!change.Matches(change.OriginalPath) ||
                 (File.GetAttributes(change.OriginalPath) & FilePlan.Excluded) != 0 ||
-                Path.Exists(change.NewPath)) {
+                change.Exists(change.NewPath!)) {
                 throw new IOException($"The file or destination changed during the operation. {change.OriginalPath}");
             }
         }
