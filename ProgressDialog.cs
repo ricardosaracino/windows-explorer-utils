@@ -15,14 +15,19 @@ internal sealed class OperationStatus {
     public bool Failed { get; private set; }
     public TaskCompletionSource<bool> Decision { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public void Report(OperationProgress current) => progress = current;
+    public void Report(OperationProgress current) {
+
+        // Keep the final scan counts when the worker reports that no files were changed.
+        if (review is not { Copies: 0 }) {
+            progress = current;
+        }
+    }
 
     public bool ConfirmDuplicates(DuplicateSummary summary) {
 
-        // The worker waits while the UI paints the final counts and enables the review buttons.
         review = summary;
 
-        return Decision.Task.GetAwaiter().GetResult();
+        return summary.Copies > 0 && Decision.Task.GetAwaiter().GetResult();
     }
 
     public void Finish(bool hadErrors) {
@@ -68,7 +73,8 @@ internal sealed class ProgressDialog : Form {
     private readonly Label percentage = new();
     private readonly Label details = new() { AutoEllipsis = true, UseMnemonic = false };
     private readonly Label count = new() { AutoEllipsis = true };
-    private readonly Label hint = new() { AutoSize = true, Text = "Work continues if you dismiss this window." };
+    private const string DismissHint = "Work continues if you dismiss this window.";
+    private readonly Label hint = new() { AutoSize = true };
     private readonly OperationProgressBar bar = new() { Style = ProgressBarStyle.Marquee, AccessibleName = "Progress" };
     private readonly Button recycle = new() { Text = "&Delete", Visible = false };
     private readonly ToolTip recycleTip = new();
@@ -77,6 +83,8 @@ internal sealed class ProgressDialog : Form {
     private readonly Stopwatch elapsed = new();
     private readonly CancellationTokenSource scanCancellation = new();
     private readonly string noun;
+    private readonly string initialDetails;
+    private bool waiting = true;
     private bool scanning;
     private bool recycling;
 
@@ -110,12 +118,7 @@ internal sealed class ProgressDialog : Form {
             _ when scanning => "Finding duplicates",
             _ => "Renaming files"
         };
-        details.Text = action == FileAction.Undo ? "Reading undo history…" : "Checking the selection…";
-
-        if (scanning) {
-            hint.Text = "Only files in this folder will be checked.";
-            dismiss.Text = "&Cancel";
-        }
+        initialDetails = action == FileAction.Undo ? "Reading undo history…" : "Checking the selection…";
 
         heading.Font = new Font("Segoe UI Semibold", 14);
         percentage.Font = new Font("Segoe UI Semibold", 12);
@@ -139,7 +142,7 @@ internal sealed class ProgressDialog : Form {
             // Cancel, Escape and the title-bar close button all decline a pending review.
             Status.Decision.TrySetResult(false);
 
-            if (!scanning || Status.Finished) {
+            if (waiting || !scanning || Status.Finished) {
                 return;
             }
 
@@ -148,15 +151,53 @@ internal sealed class ProgressDialog : Form {
             dismiss.Enabled = false;
             hint.Text = "Cancelling the scan…";
         };
+    }
 
-        // Coalesce worker updates, so thousands of quick renames cannot swamp the UI message queue.
-        timer.Tick += (_, _) => RefreshStatus();
+    public void RunWhenReady(OperationRunner runner) {
 
         Shown += (_, _) => {
 
-            elapsed.Start();
+            if (!TryStart(runner)) {
+                details.Text = "Waiting for the current operation to finish…";
+                hint.Text = "This command will start automatically. Cancel to skip it.";
+                dismiss.Text = "&Cancel";
+            }
+
             timer.Start();
         };
+
+        // Poll without blocking the window, then coalesce progress updates on the same timer.
+        timer.Tick += (_, _) => {
+
+            if (waiting && !TryStart(runner)) {
+                return;
+            }
+
+            var done = Status.Finished;
+
+            if (done) {
+                runner.Complete();
+            }
+
+            RefreshStatus(done);
+        };
+
+        Application.Run(this);
+    }
+
+    private bool TryStart(OperationRunner runner) {
+
+        if (!runner.TryStart()) {
+            return false;
+        }
+
+        waiting = false;
+        details.Text = initialDetails;
+        hint.Text = scanning ? "Only files in this folder will be checked." : DismissHint;
+        dismiss.Text = scanning ? "&Cancel" : "&Dismiss";
+        elapsed.Start();
+
+        return true;
     }
 
     private void EnableScanActions(DuplicateSummary summary) {
@@ -201,18 +242,17 @@ internal sealed class ProgressDialog : Form {
 
         recycling = true;
         recycle.Visible = false;
-        hint.Text = "Work continues if you dismiss this window.";
+        hint.Text = DismissHint;
         dismiss.Text = "&Dismiss";
         Status.Report(new OperationProgress("Rechecking the files…", 0, copies));
-        RefreshStatus();
+        RefreshStatus(false);
         timer.Start();
         Status.Decision.SetResult(true);
     }
 
-    private void RefreshStatus() {
+    private void RefreshStatus(bool done) {
 
         var summary = scanning ? Status.Review : null;
-        var done = Status.Finished;
 
         if (Status.Progress is { } current) {
             details.Text = current.Description;
@@ -232,8 +272,10 @@ internal sealed class ProgressDialog : Form {
             }
         }
 
-        if (summary is not null && !Status.Decision.Task.IsCompleted) {
+        if (summary is not null && (summary.Copies > 0 || done) && !Status.Decision.Task.IsCompleted) {
             EnableScanActions(summary);
+
+            return;
         }
 
         if (!done) {

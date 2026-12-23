@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Let the next Explorer command start while a completed progress window, zero-duplicate result, or Recycle Bin summary is still open. If a batch is active or awaiting a duplicate removal decision, the next command waits and can be cancelled before it starts.
+
 ## [1.0.2.0] - Draft
 
 ### Added

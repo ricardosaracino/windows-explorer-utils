@@ -17,6 +17,7 @@ internal static class Program
         Directory.CreateDirectory(Input);
         try
         {
+            OperationLifetime();
             RenameFormats();
             MillisecondPrecision();
             DuplicateNames();
@@ -72,6 +73,58 @@ internal static class Program
         // Run the actual shell batch without pushing test files onto the user's undo stack.
         return new FileOperations(History, Updates.Add, shellUndo: false).Run(action, paths);
     }
+
+    private static void OperationLifetime()
+    {
+        var name = $@"Local\ExplorerUtils.Tests-{Guid.NewGuid():N}";
+        var folder = Directory.CreateDirectory(Path.Combine(Input, "OperationLifetime")).FullName;
+        File.WriteAllText(Path.Combine(folder, "one.txt"), "unique");
+        var status = new OperationStatus();
+        var scan = new FileOperations(History, status.Report, shellUndo: false)
+        {
+            ConfirmDuplicates = status.ConfirmDuplicates
+        };
+        var startScan = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var worker = new Thread(() =>
+        {
+            startScan.Task.GetAwaiter().GetResult();
+            var errors = scan.Run(FileAction.RemoveOldCreated, [folder]);
+            status.Finish(errors.Count != 0);
+        });
+        using var first = new OperationRunner(name, worker);
+        Check(first.TryStart(), "The first command could not start.");
+        try
+        {
+            Check(!TryAnotherWindow(name), "A second command acquired the active lock.");
+            startScan.SetResult();
+            Check(worker.Join(TimeSpan.FromSeconds(5)), "A scan with no duplicates waited for Close.");
+            Check(status is { Finished: true, Failed: false, Review.Copies: 0 }, "Unexpected scan result.");
+            Check(status.Progress is { Completed: 1, Total: 1, DuplicatesFound: 0 }, "Lost the final scan counts.");
+        }
+        finally
+        {
+            startScan.TrySetResult();
+            status.Decision.TrySetResult(false);
+            first.Complete();
+        }
+
+        Check(TryAnotherWindow(name), "The completed results window still blocked the next command.");
+        Console.WriteLine("PASS  Exclusive file operations and unlocked results with no duplicates");
+    }
+
+    // A mutex is recursive on its owning thread. Simulate a second window on another thread.
+    private static bool TryAnotherWindow(string name) => Task.Run(() =>
+    {
+        var ran = false;
+        bool started;
+        using (var next = new OperationRunner(name, new Thread(() => ran = true)))
+        {
+            started = next.TryStart();
+        }
+
+        Check(started == ran, "A waiting command ran after cancellation or a started command was lost.");
+        return started;
+    }).GetAwaiter().GetResult();
 
     private static void RenameFormats()
     {

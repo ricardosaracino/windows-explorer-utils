@@ -2,6 +2,53 @@ using System.Security.Principal;
 
 namespace ExplorerUtils;
 
+// The UI thread owns the mutex. Only active work, including a pending Delete decision,
+// needs exclusive access to files and undo history.
+internal sealed class OperationRunner(string name, Thread worker) : IDisposable {
+
+    private readonly Mutex mutex = new(false, name);
+    private bool running;
+
+    public bool TryStart() {
+
+        try {
+
+            if (!mutex.WaitOne(0)) {
+                return false;
+            }
+
+        } catch (AbandonedMutexException) {
+            // We own the mutex if a previous process exited unexpectedly.
+        }
+
+        running = true;
+        worker.Start();
+
+        return true;
+    }
+
+    public void Complete() {
+
+        if (!running) {
+            return;
+        }
+
+        // Dismissing progress must not let the next command overtake this worker.
+        if (worker.IsAlive) {
+            worker.Join();
+        }
+
+        running = false;
+        mutex.ReleaseMutex();
+    }
+
+    public void Dispose() {
+
+        Complete();
+        mutex.Dispose();
+    }
+}
+
 internal static class Program {
 
     internal const string AppName = "Explorer Utils";
@@ -26,50 +73,24 @@ internal static class Program {
         }
 
         using var identity = WindowsIdentity.GetCurrent();
-        using var mutex = new Mutex(false, $@"Local\ExplorerUtils-{identity.User!.Value}");
-
-        try {
-
-            if (!mutex.WaitOne(0)) {
-                MessageBox.Show("Another Explorer Utils operation is still running.", AppName,
-                    MessageBoxButtons.OK, MessageBoxIcon.Information);
-
-                return 1;
-            }
-
-        } catch (AbandonedMutexException) {
-            // We own the mutex if a previous process exited unexpectedly.
-        }
-
+        var history = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "ExplorerUtils", "History");
+        using var dialog = new ProgressDialog(action);
+        var status = dialog.Status;
+        var operations = new FileOperations(history, status.Report) {
+            ConfirmDuplicates = status.ConfirmDuplicates,
+            ScanCancellation = dialog.ScanCancellation
+        };
         IReadOnlyList<string> errors = [];
+        var worker = new Thread(() => {
 
-        try {
+            errors = operations.Run(action, args[1..]);
+            status.Finish(errors.Count != 0);
+        });
+        worker.SetApartmentState(ApartmentState.STA);
 
-            var history = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "ExplorerUtils", "History");
-            using var dialog = new ProgressDialog(action);
-            var status = dialog.Status;
-            var operations = new FileOperations(history, status.Report) {
-                ConfirmDuplicates = status.ConfirmDuplicates,
-                ScanCancellation = dialog.ScanCancellation
-            };
-
-            var worker = new Thread(() => {
-
-                errors = operations.Run(action, args[1..]);
-                status.Finish(errors.Count != 0);
-            });
-
-            worker.SetApartmentState(ApartmentState.STA);
-            dialog.Shown += (_, _) => worker.Start();
-            Application.Run(dialog);
-
-            // A confirmed operation continues if its progress window is dismissed.
-            worker.Join();
-
-        } finally {
-
-            mutex.ReleaseMutex();
+        using (var runner = new OperationRunner($@"Local\ExplorerUtils-{identity.User!.Value}", worker)) {
+            dialog.RunWhenReady(runner);
         }
 
         if (errors.Count == 0) {
