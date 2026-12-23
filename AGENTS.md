@@ -143,15 +143,22 @@ Maintain two changelog files in the project root.
     - Maximum 1,500 characters for the What's New section.
     - Leave the section blank for the first submission.
 
+### Store release versions
+
+- Use `major.minor.build.revision` in `Packaging/StoreConfig.json`. Change the major or minor number only when the user explicitly specifies it. Keep the revision at zero.
+- For each new release, start from the latest prepared or submitted Store version and automatically increment only the build number (third part) once. For example, `1.0.1.0` becomes `1.0.2.0`, then `1.0.3.0`. If the user supplies a complete version, use it without incrementing it again.
+- Treat a changed package that replaces one already uploaded to Partner Center as a new release for numbering, even if the previous package failed certification. Rename the existing unpublished draft in both changelogs.
+- Reuse the chosen version for retries of the same unsubmitted draft. Leave release versions unchanged for routine checks, previews and local deployments. Keep the developer version in `Package.appxmanifest` independent.
+
 ### When preparing a release
 
-1. Verify the target version against the project's release configuration.
+1. Apply the Store release version rules and verify the target against the release configuration.
 2. If the version is unclear, leave entries under `Unreleased` and report the discrepancy.
 3. Compare changes against the last published version when available.
 4. Move applicable entries in both files under `## [VERSION] - Draft`.
 5. Reuse existing drafts and prevent duplicate version headings.
 6. Leave future changes under `## Unreleased`.
-7. Verify that both files accurately represent the same release.
+7. Verify that both changelogs accurately describe the same release. Check that their version matches the Store configuration, the `.msixupload` filename and the identity in the packaged `AppxManifest.xml`.
 8. Validate store character limits, including spaces and line breaks.
 9. When publication is confirmed, replace `Draft` with the actual release date in `YYYY-MM-DD` format.
 10. Keep releases in reverse chronological order.
@@ -159,7 +166,6 @@ Maintain two changelog files in the project root.
 ### Release restrictions
 
 - Never invent changes, version numbers, or release dates.
-- Never automatically increment version numbers.
 - Never apply store restrictions to `CHANGES.md`.
 - Never modify previously published release history unless explicitly requested.
 - Never commit changes.

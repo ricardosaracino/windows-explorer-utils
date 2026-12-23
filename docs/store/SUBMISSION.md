@@ -10,7 +10,8 @@ Use Windows PowerShell on Windows 11 x64 with the .NET 10 SDK, Visual Studio 202
 
 1. Copy `Packaging\StoreConfig.example.json` to `Packaging\StoreConfig.json` if the local file is missing. Git ignores the local file.
 2. Open **Explorer Utils → Product management → Product identity** in Partner Center. Copy the three values exactly. Keep `displayName` set to the reserved name **Explorer Utils**.
-3. For each update increase `version`, keeping the [fourth part zero](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/app-package-requirements). The initial version is `1.0.0.0`. Before rebuilding the same version, save the previous submission folder and its matching native symbols if you need to keep them.
+3. For each new release, follow the [Store release version rules](../../AGENTS.md#store-release-versions). Increment only the build number (third part) of `version` once per release. For example, `1.0.1.0` becomes `1.0.2.0`, then `1.0.3.0`. Change the major or minor number only when the user specifies it. Keep the [fourth part](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/app-package-requirements) at zero for the Store.
+4. Reuse the version for retries of an unsubmitted draft. If you already uploaded a package and need to change its contents, assign the replacement a new version even if the first package failed certification. Keep both draft changelogs in sync and archive the previous submission and matching native symbols.
 
 | Local setting          | Partner Center field                          |
 | ---------------------- | --------------------------------------------- |
@@ -68,7 +69,7 @@ This archive is for Microsoft Store submission. [Microsoft signs the distributed
 
 - On a clean Windows 11 x64 test machine, install the signed test copy. Avoid installing the developer and Store versions together because both register the same Explorer command. Run the [Windows App Certification Kit](https://learn.microsoft.com/en-us/windows/uwp/debug-test-perf/windows-app-certification-kit) and complete the manual checks below.
 - Publish the privacy policy and check that both URLs in the listing open without signing in.
-- Upload the verified `.msixupload` to the reserved product and check the identity, version, language and processor architecture shown by Partner Center. For a corrected submission, remove the rejected package from the draft. If Partner Center reports a [duplicate package full name](https://learn.microsoft.com/en-us/windows/apps/publish/fix-submission-failures), choose a new version in the local configuration and rebuild.
+- Upload the verified `.msixupload` to the reserved product and check the identity, version, language and processor architecture shown by Partner Center. For a corrected submission, remove the rejected package from the draft. If Partner Center reports a [duplicate package full name](https://learn.microsoft.com/en-us/windows/apps/publish/fix-submission-failures), increment the build number in the local configuration and rebuild.
 - Replace the [desktop screenshots](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/screenshots-and-images) in numbered order, then add the app tile and hero image from `Listing`. Review the listing copy, support and privacy URLs, category, markets, pricing, age ratings, availability and release timing.
 - Confirm that **runFullTrust** is the only restricted capability. Clear any previous request for **unvirtualizedResources**. Supply the explanation and testing notes below. Leave **What's new** blank for the first submission.
 
