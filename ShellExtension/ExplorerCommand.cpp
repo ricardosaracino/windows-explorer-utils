@@ -189,33 +189,28 @@ public:
         if (exe.empty()) {
             return E_FAIL;
         }
-        std::wstring arguments = L"\"" + exe + L"\" " + commands[index].action;
-        HRESULT hr = S_OK;
+        const std::wstring prefix = L"\"" + exe + L"\" ";
+        std::wstring arguments = prefix + commands[index].action;
         if (wcscmp(commands[index].action, L"Undo") != 0) {
-            hr = addSelection(items, site.Get(), arguments);
-        }
-        if (SUCCEEDED(hr)) {
-            STARTUPINFOW startup = {};
-            startup.cb = sizeof(startup);
-            PROCESS_INFORMATION process = {};
-            if (CreateProcessW(
-                exe.c_str(), arguments.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) {
-                CloseHandle(process.hThread);
-                CloseHandle(process.hProcess);
-                return S_OK;
+            const HRESULT hr = addSelection(items, site.Get(), arguments);
+            if (FAILED(hr)) {
+                // Discard the entire partial selection. Only the app presents errors.
+                arguments =
+                    prefix + (hr == HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE)
+                                  ? L"--selection-too-large"
+                                  : L"--selection-unavailable");
             }
-            hr = HRESULT_FROM_WIN32(GetLastError());
         }
-        HWND owner = nullptr;
-        if (site) {
-            IUnknown_GetWindow(site.Get(), &owner);
+        STARTUPINFOW startup = {};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION process = {};
+        if (!CreateProcessW(
+            exe.c_str(), arguments.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) {
+            return HRESULT_FROM_WIN32(GetLastError());
         }
-        MessageBoxW(owner,
-            hr == HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE)
-                ? L"The selection is too large. Select fewer files or use a folder instead."
-                : L"Could not start Explorer Utils for this location.",
-            L"Explorer Utils", MB_OK | MB_ICONERROR);
-        return hr;
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+        return S_OK;
     } catch (const std::bad_alloc&) {
         return E_OUTOFMEMORY;
     }

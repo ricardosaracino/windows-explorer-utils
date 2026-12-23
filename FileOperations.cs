@@ -35,7 +35,8 @@ internal sealed class FileOperations(string historyFolder, Action<OperationProgr
                 var finder = new DuplicateFinder(historyFolder, report, Error, ScanCancellation);
                 var scan = finder.Scan(rule, paths);
                 ScanCancellation.ThrowIfCancellationRequested();
-                var confirmed = ConfirmDuplicates?.Invoke(scan.Summary) == true;
+                // Review scan failures before deciding whether to recycle the verified matches.
+                var confirmed = ConfirmDuplicates?.Invoke(scan.Summary with { Errors = [.. errors] }) == true;
 
                 if (confirmed && scan.Changes.Count > 0 && !ScanCancellation.IsCancellationRequested) {
                     ApplyBatch(action, scan.Changes, history);
@@ -50,6 +51,11 @@ internal sealed class FileOperations(string historyFolder, Action<OperationProgr
         } catch (OperationCanceledException) when (ScanCancellation.IsCancellationRequested) {
 
             description = "Scan cancelled. No files were changed.";
+
+        } catch (Exception ex) when (rule is not null && total == 0 && paths.Length == 1 &&
+                                     ex is FileNotFoundException or DirectoryNotFoundException) {
+
+            Error(paths[0], ex);
 
         } catch (Exception ex) {
 
@@ -102,7 +108,12 @@ internal sealed class FileOperations(string historyFolder, Action<OperationProgr
 
     private void Error(string path, Exception ex) {
 
-        errors.Add($"{path}{Environment.NewLine}{ex.Message}");
+        // The Shell may return a COM error for the same missing file or directory.
+        var reason = ex is FileNotFoundException or DirectoryNotFoundException ||
+                     (uint)ex.HResult is 0x80070002 or 0x80070003
+            ? "Item not found. It may have been renamed, moved or deleted."
+            : ex.Message;
+        errors.Add($"{path}{Environment.NewLine}{reason}");
     }
 
     private void Start(Change change) {

@@ -6,13 +6,12 @@ internal static class ShellInterop {
 
     private const int RecycleBin = 10;
 
-    internal const uint Silent = 0x0004;
+    // FOF_NO_UI = SILENT | NOCONFIRMATION | NOCONFIRMMKDIR | NOERRORUI
+    internal const uint NoUi = 0x0004 | 0x0010 | 0x0200 | 0x0400;
     internal const uint RenameOnCollision = 0x0008;
     internal const uint AllowUndo = 0x0040;
-    internal const uint NoErrorUi = 0x0400;
     internal const uint NoRecursion = 0x1000;
     internal const uint NoConnectedElements = 0x2000;
-    internal const uint WantNukeWarning = 0x4000;
     internal const uint RecycleOnDelete = 0x00080000;
     internal const uint PreserveFileExtensions = 0x00200000;
     internal const uint AddUndoRecord = 0x20000000;
@@ -20,6 +19,10 @@ internal static class ShellInterop {
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, PreserveSig = false)]
     private static extern void SHCreateItemFromParsingName(string path, nint context, in Guid id, out IShellItem item);
+
+    [DllImport("shell32.dll", ExactSpelling = true, PreserveSig = false)]
+    private static extern void SHGetItemFromObject([MarshalAs(UnmanagedType.IUnknown)] object source, in Guid id,
+        out IShellItem item);
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern void SHChangeNotify(int eventId, uint flags, string path, nint unused);
@@ -51,7 +54,7 @@ internal static class ShellInterop {
                 throw new IOException("The original Recycle Bin entry could not be verified.");
             }
 
-            item.InvokeVerb("undelete");
+            RestoreWithoutUi((object)item);
 
             if (File.Exists(change.NewPath) || !change.Matches(change.OriginalPath)) {
                 throw new IOException("Windows could not restore the file from the Recycle Bin.");
@@ -71,6 +74,35 @@ internal static class ShellInterop {
         }
     }
 
+    // FolderItem.InvokeVerb cannot suppress Shell dialogs. Invoke the same verb on the verified bin item.
+    private static void RestoreWithoutUi(object item) {
+
+        SHGetItemFromObject(item, typeof(IShellItem).GUID, out var entry);
+        var handler = new Guid("3981e225-f559-11d3-8e3a-00c04f6837d5"); // BHID_SFUIObject
+
+        try {
+
+            entry.BindToHandler(0, handler, typeof(IContextMenu).GUID, out var menu);
+
+            try {
+
+                menu.InvokeCommand(new InvokeCommandInfo {
+                    Size = Marshal.SizeOf<InvokeCommandInfo>(),
+                    Mask = 0x0400, // CMIC_MASK_FLAG_NO_UI
+                    Verb = "undelete"
+                });
+
+            } finally {
+
+                Marshal.ReleaseComObject(menu);
+            }
+
+        } finally {
+
+            Marshal.ReleaseComObject(entry);
+        }
+    }
+
     public static void Refresh(string folder) {
 
         // SHCNE_UPDATEDIR, SHCNF_PATHW | SHCNF_FLUSHNOWAIT
@@ -85,9 +117,26 @@ internal class FileOperation;
 [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IShellItem {
 
-    void BindToHandler(nint context, in Guid handler, in Guid id, out nint result);
+    void BindToHandler(nint context, in Guid handler, in Guid id, out IContextMenu result);
     void GetParent(out IShellItem parent);
     void GetDisplayName(uint format, [MarshalAs(UnmanagedType.LPWStr)] out string name);
+}
+
+[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+internal struct InvokeCommandInfo {
+    public int Size, Mask;
+    public nint Window;
+    public string Verb;
+    public nint Parameters, Directory;
+    public int Show, HotKey;
+    public nint Icon;
+}
+
+[ComImport, Guid("000214e4-0000-0000-c000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IContextMenu {
+
+    void QueryContextMenu(nint menu, uint index, uint first, uint last, uint flags);
+    void InvokeCommand(in InvokeCommandInfo info);
 }
 
 [ComImport, Guid("947aab5f-0a5c-4c13-b4d6-4bf7836fc9f8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

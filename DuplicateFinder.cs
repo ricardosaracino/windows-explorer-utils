@@ -34,7 +34,9 @@ internal sealed record DuplicateSummary(
     int Skipped,
     int Groups,
     int Copies,
-    long Bytes);
+    long Bytes) {
+    public IReadOnlyList<string> Errors { get; init; } = [];
+}
 
 internal sealed record DuplicateFile(string Path, long Length, long Created, long Modified, uint Volume, ulong Id) {
 
@@ -164,6 +166,7 @@ internal sealed class DuplicateFinder(
             foreach (var file in size.OrderBy(rule.SortKey).ThenBy(file => file.Name, FilePlan.Paths)) {
                 cancellation.ThrowIfCancellationRequested();
                 Checking(file);
+                var checking = file.FullName;
 
                 try {
 
@@ -187,7 +190,10 @@ internal sealed class DuplicateFinder(
 
                     if (hashes.TryGetValue(hash, out var keep)) {
                         var pair = new DuplicatePair(keep, candidate);
+                        // Another operation may have renamed the keeper since we hashed it.
+                        checking = keep.Path;
                         using var retained = DuplicateFile.OpenRead(keep.Path);
+                        checking = candidate.Path;
                         pair.Verify(retained, stream, cancellation);
                         changes.Add(new Change(candidate.Path, null, candidate.Length, candidate.Modified)
                             { Duplicate = pair });
@@ -202,7 +208,7 @@ internal sealed class DuplicateFinder(
                 } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception) {
 
                     skipped++;
-                    error(file.FullName, ex);
+                    error(checking, ex);
                 }
             }
         }

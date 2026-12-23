@@ -18,6 +18,8 @@ internal static class Program
         try
         {
             OperationLifetime();
+            OperationErrors();
+            ConcurrentHistory();
             RenameFormats();
             MillisecondPrecision();
             DuplicateNames();
@@ -74,57 +76,205 @@ internal static class Program
         return new FileOperations(History, Updates.Add, shellUndo: false).Run(action, paths);
     }
 
-    private static void OperationLifetime()
+    private static OperationStatus StartScan(string folder, out Task scan)
     {
-        var name = $@"Local\ExplorerUtils.Tests-{Guid.NewGuid():N}";
-        var folder = Directory.CreateDirectory(Path.Combine(Input, "OperationLifetime")).FullName;
-        File.WriteAllText(Path.Combine(folder, "one.txt"), "unique");
         var status = new OperationStatus();
-        var scan = new FileOperations(History, status.Report, shellUndo: false)
+        var operation = new FileOperations(History, status.Report, shellUndo: false)
         {
             ConfirmDuplicates = status.ConfirmDuplicates
         };
-        var startScan = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var worker = new Thread(() =>
-        {
-            startScan.Task.GetAwaiter().GetResult();
-            var errors = scan.Run(FileAction.RemoveOldCreated, [folder]);
-            status.Finish(errors.Count != 0);
-        });
-        using var first = new OperationRunner(name, worker);
-        Check(first.TryStart(), "The first command could not start.");
+        scan = Task.Run(() => status.Finish(operation.Run(FileAction.RemoveOldCreated, [folder])));
+        return status;
+    }
+
+    private static void OperationLifetime()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(Input, "OperationLifetime")).FullName;
+        var first = Path.Combine(folder, "one.TXT");
+        var second = Path.Combine(folder, "two.TXT");
+        File.WriteAllText(first, "unique");
+
+        var empty = StartScan(folder, out var noMatches);
         try
         {
-            Check(!TryAnotherWindow(name), "A second command acquired the active lock.");
-            startScan.SetResult();
-            Check(worker.Join(TimeSpan.FromSeconds(5)), "A scan with no duplicates waited for Close.");
-            Check(status is { Finished: true, Failed: false, Review.Copies: 0 }, "Unexpected scan result.");
-            Check(status.Progress is { Completed: 1, Total: 1, DuplicatesFound: 0 }, "Lost the final scan counts.");
+            Check(noMatches.Wait(TimeSpan.FromSeconds(5)), "A scan with no duplicates waited for Close.");
+            Check(empty is { Finished: true, Failed: false, Review.Copies: 0 }, "Unexpected scan result.");
+            Check(empty.Progress is { Completed: 1, Total: 1, DuplicatesFound: 0 }, "Lost the final scan counts.");
         }
         finally
         {
-            startScan.TrySetResult();
-            status.Decision.TrySetResult(false);
-            first.Complete();
+            empty.Decision.TrySetResult(false);
         }
 
-        Check(TryAnotherWindow(name), "The completed results window still blocked the next command.");
-        Console.WriteLine("PASS  Exclusive file operations and unlocked results with no duplicates");
+        File.Copy(first, second);
+        var review = StartScan(folder, out var pending);
+        try
+        {
+            Check(SpinWait.SpinUntil(() => review.Review != null, TimeSpan.FromSeconds(5)), "Missing review.");
+            Run(FileAction.NormalizeExtensions, first);
+            Check(!pending.IsCompleted && review.Review is { Copies: 1 }, "The other command closed the review.");
+            Check(Directory.GetFiles(folder).Contains(Path.ChangeExtension(first, "txt")), "Rename did not run.");
+            Run(FileAction.Undo);
+            Check(Directory.GetFiles(folder).Contains(first), "Could not undo while reviewing duplicates.");
+        }
+        finally
+        {
+            review.Decision.TrySetResult(false);
+            Check(pending.Wait(TimeSpan.FromSeconds(5)), "Cancelled review did not finish.");
+        }
+
+        Check(!review.Failed && Directory.GetFiles(History).Length == 0, "A declined review added undo history.");
+        Console.WriteLine("PASS  Rename and undo during duplicate review, zero-result completion and cancellation");
     }
 
-    // A mutex is recursive on its owning thread. Simulate a second window on another thread.
-    private static bool TryAnotherWindow(string name) => Task.Run(() =>
+    private static void OperationErrors()
     {
-        var ran = false;
-        bool started;
-        using (var next = new OperationRunner(name, new Thread(() => ran = true)))
+        var folder = Directory.CreateDirectory(Path.Combine(Input, "OperationErrors")).FullName;
+        var missing = Enumerable.Range(1, 7).Select(i => Path.Combine(folder, $"missing {i}.zip")).ToArray();
+        var status = new OperationStatus();
+        Check(status is { Finished: false, Failed: false }, "An operation started with a result.");
+        status.Finish(
+            new FileOperations(History, status.Report, shellUndo: false).Run(FileAction.CreatedFirst, missing));
+        Check(status is { Finished: true, Failed: true, Errors.Count: 7 }, "Lost errors after the first five.");
+        Check(missing.All(path => status.Errors.Any(error => error.StartsWith(path + Environment.NewLine))),
+            "Missing paths were lost.");
+
+        // Rename a candidate after enumeration, before the scanner has opened it.
+        var files = Enumerable.Range(1, 3).Select(i => Path.Combine(folder, $"copy {i}.txt")).ToArray();
+        foreach (var file in files)
         {
-            started = next.TryStart();
+            File.WriteAllText(file, "same");
         }
 
-        Check(started == ran, "A waiting command ran after cancellation or a started command was lost.");
-        return started;
-    }).GetAwaiter().GetResult();
+        var renamed = false;
+        var scan = new OperationStatus();
+        var operation = new FileOperations(History, progress =>
+        {
+            scan.Report(progress);
+            if (renamed || progress.Total != files.Length)
+            {
+                return;
+            }
+
+            renamed = true;
+            Run(FileAction.CreatedFull, files[0]);
+        }, shellUndo: false)
+        {
+            ConfirmDuplicates = scan.ConfirmDuplicates
+        };
+        scan.Decision.SetResult(false);
+        scan.Finish(operation.Run(FileAction.RemoveNewModified, [folder]));
+        Check(renamed && scan.Review is { Copies: 1, Errors.Count: 1 } review &&
+              review.Errors.Single().Contains(files[0]) && review.Errors.SequenceEqual(scan.Errors),
+            "The duplicate review lost a renamed candidate or a valid match.");
+        Check(Directory.GetFiles(folder).Length == 3 && !File.Exists(files[0]), "The scan changed a file.");
+        Run(FileAction.Undo);
+        Check(files.All(File.Exists), "The scan interfered with undoing the rename.");
+
+        // A stored match can disappear between hashing the keeper and comparing the next file.
+        File.Delete(files[2]);
+        File.SetLastWriteTimeUtc(files[1], File.GetLastWriteTimeUtc(files[0]));
+        var moved = Path.Combine(folder, "moved.txt");
+        var noMatches = new OperationStatus();
+        var rescan = new FileOperations(History, progress =>
+        {
+            noMatches.Report(progress);
+            if (progress is { Completed: 1, Total: 2 })
+            {
+                File.Move(files[0], moved);
+            }
+        }, shellUndo: false)
+        {
+            ConfirmDuplicates = noMatches.ConfirmDuplicates
+        };
+        noMatches.Decision.SetResult(false);
+        noMatches.Finish(rescan.Run(FileAction.RemoveNewModified, [folder]));
+        Check(noMatches.Review is { Copies: 0, Errors.Count: 1 } && noMatches.Errors.Single().StartsWith(files[0]) &&
+              File.Exists(moved) && File.Exists(files[1]), "A missing keeper was reported against the other file.");
+        Console.WriteLine("PASS  All error paths retained and a mid-scan rename reported during duplicate review");
+    }
+
+    private static void Record(string folder, Change change) =>
+        new UndoHistory(folder).RecordBatch(append => append(change));
+
+    private static Change? TakeLatest(string folder)
+    {
+        Change? result = null;
+        new UndoHistory(folder).UndoBatch((change, _, _) =>
+        {
+            result = change;
+            return true;
+        });
+        return result;
+    }
+
+    private static void ConcurrentHistory()
+    {
+        var folder = Path.Combine(Root, "ConcurrentHistory");
+        var history = new UndoHistory(folder);
+        var first = new Change(Path.Combine(Input, "first"), null);
+        var second = new Change(Path.Combine(Input, "second"), null);
+
+        var recorded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var slow = Task.Run(() => history.RecordBatch(append =>
+        {
+            append(first);
+            recorded.SetResult();
+            Check(finish.Task.Wait(TimeSpan.FromSeconds(10)), "A second action blocked the first batch.");
+        }));
+        try
+        {
+            Check(recorded.Task.Wait(TimeSpan.FromSeconds(5)), "First batch never started.");
+            Check(TakeLatest(folder) is null, "Undo read a batch that was still running.");
+            for (var i = 0; i < 12; i++)
+            {
+                Record(folder, second with { Length = i });
+            }
+
+            Check(Directory.GetFiles(folder).Length == 11, "Trimming discarded an active batch or kept too many.");
+            Check(TakeLatest(folder) == second with { Length = 11 }, "Undo skipped the latest completed batch.");
+        }
+        finally
+        {
+            finish.TrySetResult();
+            slow.GetAwaiter().GetResult();
+        }
+
+        Check(TakeLatest(folder) == first, "Undo used start order instead of completion order.");
+        for (var i = 10; i >= 2; i--)
+        {
+            Check(TakeLatest(folder) == second with { Length = i }, "Incorrect retention or undo order.");
+        }
+
+        Check(TakeLatest(folder) is null, "More than ten completed batches were retained.");
+        Record(folder, first);
+        Record(folder, second);
+        var claimed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var undo = Task.Run(() => history.UndoBatch((change, _, _) =>
+        {
+            Check(change == second, "Wrong record claimed.");
+            claimed.SetResult();
+            Check(release.Task.Wait(TimeSpan.FromSeconds(10)), "Undo held the history lock during restore.");
+            return false;
+        }));
+        try
+        {
+            Check(claimed.Task.Wait(TimeSpan.FromSeconds(5)), "Undo never claimed its record.");
+            Check(TakeLatest(folder) == first, "Two undos claimed the same record.");
+            Record(folder, first);
+        }
+        finally
+        {
+            release.TrySetResult();
+            Check(undo.GetAwaiter().GetResult(), "Failed undo lost its record.");
+        }
+
+        Check(TakeLatest(folder) == first && TakeLatest(folder) == second, "A retry displaced the newer batch.");
+        Check(Directory.GetFiles(folder).Length == 0, "Undo left unexpected records.");
+        Console.WriteLine("PASS  Concurrent batches, completion order, ten-batch limit, exclusive undo and retries");
+    }
 
     private static void RenameFormats()
     {
@@ -667,6 +817,25 @@ internal static class Program
             }
         }
 
+        string renamed = Path.Combine(folder, "renamed");
+        File.Move(keep, renamed);
+        var failurePath = "";
+        using (var sink = new ShellBatch.ItemProgress(change, _ => { },
+                   _ => throw new Exception("Unexpected deletion."),
+                   (path, _) => failurePath = path))
+        {
+            try
+            {
+                sink.PreDeleteItem(recycle, 0);
+                throw new InvalidOperationException("A renamed keeper allowed recycling.");
+            }
+            catch (FileNotFoundException)
+            {
+                Check(failurePath == keep, "The failed recheck reported the wrong path.");
+            }
+        }
+
+        File.Move(renamed, keep);
         foreach (bool aborted in new[] { false, true })
         {
             using (var sink = CreateSink())

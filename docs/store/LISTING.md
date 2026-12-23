@@ -14,11 +14,13 @@ Use the creation time or last modified time on its own, after the first word of 
 
 Choose Normalize file extensions to change Notes.PDF to Notes.pdf or bring JPEG photos together under .jpg. This changes filenames only, preserving the original image quality. If Photo.jpg already exists, Photo.JPEG becomes Photo (1).jpg.
 
-Find byte-for-byte copies in one folder, even when their names differ. Photos saved with different compression or metadata stay separate. Keep the oldest or newest copy by creation or modified time. The scan skips subfolders and shows the final count in the same window, even when there are no matches. Choose Delete to send extra copies to the Windows Recycle Bin or Cancel to leave them in place.
+Find byte-for-byte copies in one folder, even when their names differ. Photos saved with different compression or metadata stay separate. Keep the oldest or newest copy by creation or modified time. The scan skips subfolders. Review the duplicate count, the space those copies take up, and which copy stays. Choose Delete to send extra copies to the Windows Recycle Bin or Cancel to leave them in place.
 
 To bring files up from nested folders, choose Move files to current folder. Follow up with Remove empty subdirectories to clear out the folders left behind.
 
-Rename, move and cleanup commands start immediately. When you select a folder, these commands include its subfolders. Watch the progress or dismiss the window while the operation finishes. Choose Undo last operation to reverse the most recent batch, including copies still in the Recycle Bin. Undo checks file size and modification time and leaves occupied destinations untouched.
+Rename, move and cleanup commands start immediately. When you select a folder, these commands include its subfolders. You can start another command while a batch runs or while you review duplicates. Each window shows its own progress and any errors. Dismiss the window to let the operation finish in the background without further alerts.
+
+Choose Undo last operation to reverse the most recently completed batch, including copies still in the Recycle Bin. Explorer Utils keeps the last ten completed batches. Undo checks file size and modification time and leaves occupied destinations untouched.
 
 Explorer Utils works locally without an account. Find it in File Explorer after installation. Choose files and folders outside the Local and Roaming AppData folders.
 
@@ -29,8 +31,8 @@ Explorer Utils works locally without an account. Find it in File Explorer after 
 - Review exact duplicates in one folder and recycle extra copies after confirmation
 - Move nested files into one folder without replacing names already in use
 - Remove empty subdirectories while keeping the starting folder
-- See the current action, item count, and percentage in a native Windows dialog
-- Undo recent batches, including empty-folder cleanup
+- Follow progress and review errors in each command’s own window
+- Undo the last ten completed batches, including empty-folder cleanup
 
 ## Keywords
 

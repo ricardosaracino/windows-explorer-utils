@@ -76,7 +76,7 @@ For example, if three photos have identical contents, **Remove · Old duplicates
 
 ![Finding duplicates while checking a file, with the running count below the progress bar](docs/store/03-duplicate-scan.png)
 
-At 100%, the counts stay in the same window. With zero duplicates, choose **Close**. When there are matches, **Cancel** has focus in both light and dark modes. Hover over **Delete** to see how much data will move to the Recycle Bin and which copy stays.
+At 100%, the counts stay in the same window. With zero duplicates, choose **Close**. When there are matches, **Cancel** has focus in both light and dark modes. The window shows how much data will move to the Recycle Bin and which copy stays. If a file was renamed or moved during the scan, check the list of skipped paths before deciding whether to continue.
 
 ![Completed duplicate scans in dark and light modes with the final counts and Delete and Cancel buttons](docs/store/04-review-duplicates.png)
 
@@ -92,15 +92,17 @@ Choose **Cancel** to leave the files alone or **Delete** to send the extra copie
 
 ![Progress dialog showing the original and new filenames, a progress bar, and a Dismiss button](docs/store/02-batch-rename.png)
 
-**Dismiss** hides the window while an operation continues. After you choose **Delete**, the [final Recycle Bin count](docs/store/05-recycle-bin.png) stays visible until you close the window. Rename, move, cleanup and undo windows close automatically. Errors appear separately, even if you dismissed the window. Only one batch runs at a time per user session.
+Successful renames, moves, cleanup and undo close automatically. After you choose **Delete**, the [final Recycle Bin count](docs/store/05-recycle-bin.png) stays visible until you close the window. If something goes wrong, the same window stays open so you can scroll through the errors and copy the details.
+
+**Dismiss** lets a batch finish in the background without reopening the window or showing a separate alert. You can start another command while a batch runs or while you review duplicates. Changes to the same files can cause a command to skip them or report a conflict.
 
 ## Undo
 
-- **Explorer Utils → Undo last operation** reverses the most recent batch across all folders, including duplicate removal and empty-folder cleanup. After a move followed by cleanup, use it twice to restore the folders first and then move the files back.
+- **Explorer Utils → Undo last operation** reverses the most recently completed batch across all folders, including duplicate removal and empty-folder cleanup. Undo skips batches still running or already being restored. After a move followed by cleanup, use it twice to restore the folders first and then move the files back.
 - **Ctrl+Z in File Explorer** reverses a rename, move or duplicate removal if it is the latest action on Windows’ undo stack.
 - **Recycle Bin → Restore** brings back individual copies. If Windows has removed a copy from the bin, Explorer Utils reports the missing item and drops that entry so you can undo earlier batches.
 
-Explorer Utils keeps its own [local history](PRIVACY.md#undo-history) of up to ten nonempty batches. It records paths, file sizes, and modification times. It stores no copies of file contents. If an operation stops midway, the changes that were recorded are still available to undo.
+Explorer Utils keeps its own [local history](PRIVACY.md#undo-history) of up to ten completed, nonempty batches. Each running batch records its changes separately. It records paths, file sizes, and modification times. It stores no copies of file contents. If an operation stops midway, the changes that were recorded are still available to undo.
 
 Before restoring anything, Explorer Utils reads the whole batch. If an entry is incomplete or contains a relative path, Undo stops and identifies the affected record. To reach an older batch, wait for the app to close and move the affected record out of the history folder. Keep it for reference.
 

@@ -2,11 +2,7 @@
 
 ## Unreleased
 
-### Fixed
-
-- Let the next Explorer command start while a completed progress window, zero-duplicate result, or Recycle Bin summary is still open. If a batch is active or awaiting a duplicate removal decision, the next command waits and can be cancelled before it starts.
-
-## [1.0.2.0] - Draft
+## [1.1.0.0] - Draft
 
 ### Added
 
@@ -14,19 +10,23 @@
 - Rename selected files or entire folder trees by creation or modification time. Use the timestamp alone or prefix it with the first word of the filename or the parent folder name. These six commands preserve file extensions and timestamps.
 - Choose **Normalize file extensions** on selected files or a folder tree to lowercase the final extension. The command maps `.jpg`, `.jpeg`, `.jpe`, `.jfif`, `.jif`, `.jfi`, and `.jiff` to `.jpg` regardless of case. It preserves file contents and timestamps, numbers conflicting names, and lets you undo the whole batch with the original spelling and capitalization.
 - Find exact duplicates in a single folder, even when filenames or extensions differ. Keep the oldest or newest copy by creation or modification time. If times match, the first filename alphabetically wins.
-- Review the duplicate count before sending extra copies to the Recycle Bin. Hover over **Delete** to see the total size and the rule for keeping a copy. Cancel the scan or decline removal to leave files unchanged.
+- Review the duplicate count, total size, and which copy to keep in the scan window before sending extra copies to the Recycle Bin. Cancel the scan or decline removal to leave files unchanged.
 - Move files from nested folders into the current folder and remove empty subdirectories separately. Renames and moves add numbered suffixes to avoid overwriting files.
-- Dismiss the progress window while a rename, move, cleanup, or undo continues. Duplicate scans show live counts and keep the results in the same window for review.
-- Undo up to ten batches across folders, including empty-folder cleanup and duplicate removal. File Explorer also supports **Ctrl+Z** for the latest rename, move, or recycling operation.
+- Dismiss the progress window while a rename, move, cleanup, recycling operation, or undo continues in the background. Dismissed commands finish without opening another window.
+- Undo the last ten completed batches across folders, starting with the most recently finished. This includes empty-folder cleanup and duplicate removal. File Explorer also supports **Ctrl+Z** for the latest rename, move, or recycling operation.
 
 ### Improved
 
+- Run commands independently, even while another batch is running or waiting for a duplicate removal decision. Closing one progress window leaves other commands alone.
+- Review and copy all file errors in a scrollable list in the operation window. Startup instructions, selection errors, and duplicate reviews stay in the app. Shell operations and Recycle Bin restores run without separate prompts.
 - Extend the dividers between command groups across the full text area of the Windows 11 menu.
 - Keep completed changes available to undo after an interrupted batch. Retry skipped entries after resolving conflicts, and continue to earlier batches if a recycled copy is no longer available.
 - Check the entire undo record before restoring files. If a record is incomplete or contains a relative path, Undo identifies it and stops before making changes.
 
 ### Fixed
 
+- Identify the correct missing path when a file is renamed during a duplicate scan or before recycling. Show scan errors before the user decides whether to recycle the verified matches.
+- Keep separate undo records for active batches and skip records already being restored. A pending review or a slow batch no longer blocks another command or its undo.
 - Treat ZIP archives as files so Explorer hides folder-only commands for them.
 - Show the Start menu entry in Microsoft Store and preview packages. Launching without arguments shows how to find the Explorer commands and exits successfully.
 
@@ -51,5 +51,5 @@
 - Rename the solution and projects to `windows-explorer-utils`. Keep local builds on .NET 9 and bundle the .NET 10 Windows Desktop runtime in Store packages.
 - Automate MSIX preview and submission builds, package validation, symbol generation, and checksums. Enable Control Flow Guard for the native Store extension.
 - Remove the denied `unvirtualizedResources` capability and restore default MSIX file virtualization. Verify that the packaged manifest requests only `runFullTrust`. Windows normally removes private undo records when the Store app is uninstalled.
-- Add a privacy policy, Store submission guide, and listing artwork. Release builds validate and copy five screenshots, the app tile, and the hero image.
-- Add console tests for timestamp formats, extension normalization, case-only renames, filename collisions, folder traversal, duplicate detection, cancellation, and undo recovery. An optional integration check recycles and restores disposable files.
+- Add a privacy policy, Store submission guide, and listing artwork. Refresh the screenshots to show the duplicate review in both themes and the final recycling results. Release builds validate and copy five screenshots, the app tile, and the hero image.
+- Add console tests for timestamp formats, extension normalization, case-only renames, filename collisions, folder traversal, duplicate detection, cancellation, concurrent operations, mid-scan renames, error reporting, and undo recovery. An optional integration check recycles and restores disposable files.

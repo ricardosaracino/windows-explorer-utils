@@ -16,12 +16,12 @@ internal static class ShellBatch {
         try {
 
             // Do not let the shell implicitly move or rename a web page's companion folder.
-            var flags = Silent | NoErrorUi | NoConnectedElements;
+            var flags = NoUi | NoConnectedElements;
             flags |= action switch {
                 // With PreserveFileExtensions the shell silently keeps the old extension.
                 FileAction.NormalizeExtensions => RenameOnCollision,
-                _ when changes.Any(change => change.Duplicate is not null) =>
-                    RecycleOnDelete | WantNukeWarning | NoRecursion,
+                // The app reviews duplicates. PreDeleteItem refuses permanent deletion.
+                _ when changes.Any(change => change.Duplicate is not null) => RecycleOnDelete | NoRecursion,
                 _ => RenameOnCollision | PreserveFileExtensions
             };
             operation.SetOperationFlags(shellUndo ? flags | AllowUndo | AddUndoRecord : flags);
@@ -157,6 +157,8 @@ internal static class ShellBatch {
 
         public void PreDeleteItem(uint flags, nint item) {
 
+            var checking = change.OriginalPath;
+
             try {
 
                 // Reject the shell's permanent-delete path, even if the drive has no Recycle Bin.
@@ -167,14 +169,16 @@ internal static class ShellBatch {
                 starting(change);
 
                 // Hold the verified keeper open against writes and deletion until Windows finishes.
+                checking = duplicate.Keep.Path;
                 retained = DuplicateFile.OpenRead(duplicate.Keep.Path);
+                checking = change.OriginalPath;
                 using var stream = DuplicateFile.OpenRead(change.OriginalPath);
                 duplicate.Verify(retained, stream);
 
             } catch (Exception ex) {
 
                 Dispose();
-                failed(change.OriginalPath, ex);
+                failed(checking, ex);
 
                 throw; // A failed HRESULT cancels the pending shell operation.
             }
