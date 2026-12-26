@@ -2,6 +2,8 @@
 
 Rename files by date, normalize file extensions, send duplicates to the Recycle Bin, move files out of nested folders, and remove empty subdirectories from the main Windows 11 context menu. Explorer Utils runs on demand and shows progress in a native Windows dialog.
 
+**[Get Explorer Utils from the Microsoft Store](https://apps.microsoft.com/detail/9nf62kgmrwg2)**
+
 [Install from source](#install-from-source) · [Rename formats](#rename-formats) · [File extensions](#normalize-file-extensions) · [Duplicates](#remove-duplicates) · [Undo](#undo) · [Store build](#microsoft-store-build) · [Privacy](PRIVACY.md) · [MIT license](LICENSE)
 
 ![Explorer Utils folder commands alongside a rename in progress and the duplicate count at the end of a scan](docs/windows-explorer-utils.png)
