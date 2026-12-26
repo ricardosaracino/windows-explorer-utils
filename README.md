@@ -6,7 +6,7 @@ Rename files by date, normalize file extensions, send duplicates to the Recycle 
 
 [Install from source](#install-from-source) · [Rename formats](#rename-formats) · [File extensions](#normalize-file-extensions) · [Duplicates](#remove-duplicates) · [Undo](#undo) · [Store build](#microsoft-store-build) · [Privacy](PRIVACY.md) · [MIT license](LICENSE)
 
-![Explorer Utils folder commands alongside a rename in progress and the duplicate count at the end of a scan](docs/windows-explorer-utils.png)
+![Explorer Utils folder menu with Normalize file extensions, a batch rename in progress, and 30 duplicates ready for review](docs/store/01-folder-commands.png)
 
 ## Install from source
 
@@ -25,8 +25,6 @@ The installer builds into `bin\Package`, copies the app to `%LOCALAPPDATA%\Progr
 ## Choose what to change
 
 **Duplicate removal asks for confirmation.** Renaming, moving, cleanup and undo start immediately. Try them on a folder of sample files first.
-
-See the [file context menu](docs/store/02-batch-rename.png) and an [example of the folder menu](docs/store/01-folder-commands.png).
 
 | Where you right-click       | Date renames and extension normalization    | Duplicates, move and cleanup |
 |-----------------------------|---------------------------------------------|------------------------------|
@@ -53,6 +51,8 @@ For example, take `Pictures\Summer Vacation.jpg` with a timestamp of December 10
 
 The first word ends at the first space. The parent folder is the file’s immediate containing folder. If the prefix is empty, as with a parent folder at the root of a drive, the name starts with the timestamp. If a name is taken, Explorer Utils adds a number before the extension, such as `Summer 261210051300123 (1).jpg`.
 
+![Explorer Utils in the file context menu beside a batch rename showing Beach 0206.txt becoming Beach 261215174549123.txt](docs/store/02-batch-rename.png)
+
 ### Normalize file extensions
 
 Choose **Normalize file extensions** to lowercase the final extension on selected files or throughout a folder tree. For example, `Notes.PDF` becomes `Notes.pdf`, and `Backup.TAR.GZ` becomes `Backup.TAR.gz`. Files without an extension and names like `.ENV` stay as they are.
@@ -76,11 +76,11 @@ For example, if three photos have identical contents, **Remove · Old duplicates
 
 **Finding duplicates** shows the current filename above the progress bar and the running counts below it. **Cancel**, **Esc** or closing the window stops the scan without changing files.
 
-![Finding duplicates while checking a file, with the running count below the progress bar](docs/store/03-duplicate-scan.png)
+![Duplicate scan in progress with 206 of 700 files checked and 12 duplicates found](docs/store/03-duplicate-scan.png)
 
 At 100%, the counts stay in the same window. With zero duplicates, choose **Close**. When there are matches, **Cancel** has focus in both light and dark modes. The window shows how much data will move to the Recycle Bin and which copy stays. If a file was renamed or moved during the scan, check the list of skipped paths before deciding whether to continue.
 
-![Completed duplicate scans in dark and light modes with the final counts and Delete and Cancel buttons](docs/store/04-review-duplicates.png)
+![Duplicate review in dark and light modes showing 45.0 MB to recycle and the rule to keep the oldest copy by modified time](docs/store/04-review-duplicates.png)
 
 Choose **Cancel** to leave the files alone or **Delete** to send the extra copies to the Windows Recycle Bin. Explorer Utils verifies each pair again and protects the retained file from changes while Windows recycles its duplicate. If a file has changed or Windows signals permanent deletion, the operation stops. You can [undo](#undo) copies already recycled.
 
@@ -92,11 +92,11 @@ Choose **Cancel** to leave the files alone or **Delete** to send the extra copie
 
 ### Progress
 
-![Progress dialog showing the original and new filenames, a progress bar, and a Dismiss button](docs/store/02-batch-rename.png)
-
-Successful renames, moves, cleanup and undo close automatically. After you choose **Delete**, the [final Recycle Bin count](docs/store/05-recycle-bin.png) stays visible until you close the window. If something goes wrong, the same window stays open so you can scroll through the errors and copy the details.
-
 **Dismiss** lets a batch finish in the background without reopening the window or showing a separate alert. You can start another command while a batch runs or while you review duplicates. Changes to the same files can cause a command to skip them or report a conflict.
+
+Successful renames, moves, cleanup and undo close automatically. After you choose **Delete**, the final Recycle Bin count stays visible until you close the window. If something goes wrong, the same window stays open so you can scroll through the errors and copy the details.
+
+![Explorer Utils confirms that all 30 duplicates went to the Recycle Bin and can be restored](docs/store/05-recycle-bin.png)
 
 ## Undo
 
