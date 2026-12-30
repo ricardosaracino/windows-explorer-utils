@@ -1,0 +1,605 @@
+diff --git a/CHANGES.md b/CHANGES.md
+index afc72e2ae39c8512c92e4b5d5df6d2f83cb9872c..f0ebcae7285bda1fe082816d89464779141047bc 100644
+--- a/CHANGES.md
++++ b/CHANGES.md
+@@ -2,6 +2,15 @@
+
+ ## Unreleased
+
++### Improved
++
++- Search subfolders during duplicate scans, including when a single folder is selected. Count each file once when selected folder trees overlap.
++
++### Fixed
++
++- Show all four duplicate commands when several folders are selected. Review cross-folder matches once and undo the batch together.
++- Break ties between matching timestamps and filenames by full path. Ignore repeated paths to the same file and reject mixed folder and archive selections for duplicate removal.
++
+ ## [1.1.0.0] - Draft
+
+ ### Added
+diff --git a/CHANGES_STORE.md b/CHANGES_STORE.md
+index 4e99a72cbb6464b5e2f2eca69272e97d94944944..49632be986dfbebcb626b1b462d93136c31fdd85 100644
+--- a/CHANGES_STORE.md
++++ b/CHANGES_STORE.md
+@@ -2,4 +2,6 @@
+
+ ## Unreleased
+
++- Find duplicates across one or more folders and their subfolders. Review the results together and restore recycled copies with one undo.
++
+ ## [1.1.0.0] - Draft
+diff --git a/DuplicateFinder.cs b/DuplicateFinder.cs
+index 54de342911ef2727945af9e63e25aaa8c611582a..9f1e73644f0c06c12ad96041d2b4ba6e53d7e63a 100644
+--- a/DuplicateFinder.cs
++++ b/DuplicateFinder.cs
+@@ -28,7 +28,7 @@ internal sealed record DuplicateRule(bool CreationTime, bool KeepOldest) {
+ }
+
+ internal sealed record DuplicateSummary(
+-    string Folder,
++    int FolderCount,
+     DuplicateRule Rule,
+     int Scanned,
+     int Skipped,
+@@ -115,34 +115,84 @@ internal sealed class DuplicateFinder(
+     Action<string, Exception> error,
+     CancellationToken cancellation) {
+
+-    public (DuplicateSummary Summary, List<Change> Changes) Scan(DuplicateRule rule, string[] paths) {
+-
+-        if (paths.Length != 1) {
+-            throw new ArgumentException("Choose one folder to check for duplicates.");
+-        }
++    private bool CanScan(string folder) {
+
+-        var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(paths[0]));
+         FilePlan.CheckParents(folder);
+-        var attributes = File.GetAttributes(folder);
+
+-        if ((attributes & (FileAttributes.Directory | FilePlan.Excluded)) != FileAttributes.Directory ||
+-            FilePlan.IsProtected(folder, historyFolder)) {
+-            throw new ArgumentException("Choose a regular folder to check for duplicates.");
+-        }
++        return (File.GetAttributes(folder) & (FileAttributes.Directory | DuplicateFile.Excluded)) ==
++               FileAttributes.Directory && !FilePlan.IsProtected(folder, historyFolder);
++    }
++
++    private (List<FileInfo> Files, int Skipped) CollectFiles(HashSet<string> roots) {
+
+         var files = new List<FileInfo>();
++        var visited = new HashSet<string>(FilePlan.Paths);
++        var pending = new Stack<string>(roots);
+         var skipped = 0;
+
+-        foreach (var file in new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.TopDirectoryOnly)) {
++        while (pending.TryPop(out var folder)) {
+             cancellation.ThrowIfCancellationRequested();
+
+-            if ((file.Attributes & DuplicateFile.Excluded) != 0 || file.Length == 0) {
+-                skipped++;
+-            } else {
+-                files.Add(file);
++            if (!visited.Add(folder)) {
++                continue;
++            }
++
++            try {
++
++                // A queued directory may have become a junction since its parent was read.
++                if (!CanScan(folder)) {
++                    throw new IOException($"Folder is no longer available for scanning. {folder}");
++                }
++
++                foreach (var entry in new DirectoryInfo(folder).EnumerateFileSystemInfos()) {
++                    cancellation.ThrowIfCancellationRequested();
++
++                    if (entry is DirectoryInfo directory) {
++                        if ((directory.Attributes & DuplicateFile.Excluded) == 0 &&
++                            !FilePlan.IsProtected(directory.FullName, historyFolder)) {
++                            pending.Push(directory.FullName);
++                        }
++                    } else if (entry is FileInfo file) {
++                        if ((file.Attributes & DuplicateFile.Excluded) != 0 || file.Length == 0) {
++                            skipped++;
++                        } else {
++                            files.Add(file);
++                        }
++                    }
++                }
++
++            } catch (Exception ex) when (!roots.Contains(folder) &&
++                                         ex is IOException or UnauthorizedAccessException or Win32Exception) {
++
++                // An inaccessible child must be visible at review. An invalid explicit root aborts the scan.
++                error(folder, ex);
+             }
+         }
+
++        return (files, skipped);
++    }
++
++    public (DuplicateSummary Summary, List<Change> Changes) Scan(DuplicateRule rule, string[] paths) {
++
++        if (paths.Length == 0) {
++            throw new ArgumentException("Choose one or more folders to check for duplicates.");
++        }
++
++        // Validate every root before planning one batch across the selection.
++        var folders = new HashSet<string>(FilePlan.Paths);
++
++        foreach (var path in paths) {
++            cancellation.ThrowIfCancellationRequested();
++            var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
++
++            if (!CanScan(folder)) {
++                throw new ArgumentException($"Choose regular folders to check for duplicates. {folder}");
++            }
++
++            folders.Add(folder);
++        }
++
++        var (files, skipped) = CollectFiles(folders);
+         var changes = new List<Change>();
+         var keepers = new HashSet<string>(FilePlan.Paths);
+         var scanned = 0;
+@@ -160,10 +210,15 @@ internal sealed class DuplicateFinder(
+                 continue;
+             }
+
+-            // The first file for a hash is the one to keep, including alphabetical timestamp ties.
++            // Skip aliases of the same physical file, even under different selected roots.
++            var seen = new HashSet<(uint Volume, ulong Id)>();
+             var hashes = new Dictionary<string, DuplicateFile>();
+
+-            foreach (var file in size.OrderBy(rule.SortKey).ThenBy(file => file.Name, FilePlan.Paths)) {
++            // Resolve identical timestamps and filenames by full path, independent of selection order.
++            var ordered = size.OrderBy(rule.SortKey).ThenBy(file => file.Name, FilePlan.Paths)
++                .ThenBy(file => file.FullName, FilePlan.Paths).ThenBy(file => file.FullName, StringComparer.Ordinal);
++
++            foreach (var file in ordered) {
+                 cancellation.ThrowIfCancellationRequested();
+                 Checking(file);
+                 var checking = file.FullName;
+@@ -173,7 +228,7 @@ internal sealed class DuplicateFinder(
+                     using var stream = DuplicateFile.OpenRead(file.FullName);
+                     var candidate = DuplicateFile.Inspect(stream);
+
+-                    if (candidate is null) {
++                    if (candidate is null || !seen.Add((candidate.Volume, candidate.Id))) {
+                         skipped++;
+
+                         continue;
+@@ -216,7 +271,9 @@ internal sealed class DuplicateFinder(
+         cancellation.ThrowIfCancellationRequested();
+         report(new OperationProgress(description, completed, files.Count) { DuplicatesFound = changes.Count });
+
+-        return (new DuplicateSummary(folder, rule, scanned, skipped, keepers.Count, changes.Count, bytes), changes);
++        var summary = new DuplicateSummary(folders.Count, rule, scanned, skipped, keepers.Count, changes.Count, bytes);
++
++        return (summary, changes);
+
+         void Checking(FileInfo file) {
+
+diff --git a/PRIVACY.md b/PRIVACY.md
+index cc23cc96a15c13fee88938d004d4ab76741fd380..f3bc8c3a4a9a58b3c3368f2ec3d1460af4d36e31 100644
+--- a/PRIVACY.md
++++ b/PRIVACY.md
+@@ -8,7 +8,7 @@ Explorer Utils runs on your Windows PC. It requires no account and has no advert
+
+ When you choose a command in File Explorer, the app uses the selected paths, folder entries, file attributes, sizes, and timestamps to plan and perform the operation. A folder operation can include its subfolders. The progress window and error messages may show filenames and paths.
+
+-Duplicate scans check only the selected or open folder. Explorer Utils reads possible matches locally to compute SHA-256 hashes and compare file contents. The hashes stay in memory during the scan. If you choose **Delete**, the app compares the files again before asking Windows to send the extra copies to the Recycle Bin. Windows manages how long they remain there.
++Duplicate scans compare files across the selected folders and their subfolders, or across the open folder and its subfolders. Explorer Utils reads possible matches locally to compute SHA-256 hashes and compare file contents. The hashes stay in memory during the scan. If you choose **Delete**, the app compares the files again before asking Windows to send the extra copies to the Recycle Bin. Windows manages how long they remain there.
+
+ Explorer Utils uses Windows to carry out file operations. If you work in a shared or cloud-synced folder, Windows and your storage provider may transfer the files or sync changes according to your settings. Windows and the Microsoft Store also have their own diagnostics and privacy settings.
+
+diff --git a/ProgressDialog.cs b/ProgressDialog.cs
+index 67329e820d3eb1f358d1103858876f88c15e5202..c3c2fce438239cd735e5c11e49b652e73a123b5b 100644
+--- a/ProgressDialog.cs
++++ b/ProgressDialog.cs
+@@ -166,7 +166,7 @@ internal sealed class ProgressDialog : Form {
+             _ => "Renaming files"
+         };
+         details.Text = action == FileAction.Undo ? "Reading undo history…" : "Checking the selection…";
+-        hint.Text = scanning ? "Only files in this folder will be checked." : DismissHint;
++        hint.Text = scanning ? "Checking selected folders and their subfolders." : DismissHint;
+         dismiss.Text = scanning ? "&Cancel" : "&Dismiss";
+
+         FormClosing += (_, e) => {
+@@ -214,7 +214,9 @@ internal sealed class ProgressDialog : Form {
+         }
+
+         details.Text = $"{FormatSize(summary.Bytes)} to recycle. {summary.Rule.Description}";
+-        hint.Text = "If times match, keep the first filename alphabetically.";
++        hint.Text = summary.FolderCount > 1
++            ? $"{summary.FolderCount:N0} selected folders · Ties use filename, then path."
++            : "If times match, compare filenames, then full paths.";
+         recycle.AccessibleDescription = $"{details.Text} {hint.Text}";
+         recycle.Click += (_, _) => BeginRecycling(summary.Copies);
+         recycle.Visible = true;
+diff --git a/README.md b/README.md
+index b273d52b202ba041f14adcee0118cdc27b0ad83b..e9003f126cc37e6ec0b2ce9c67300f6cb3ff20c5 100644
+--- a/README.md
++++ b/README.md
+@@ -26,12 +26,12 @@ The installer builds into `bin\Package`, copies the app to `%LOCALAPPDATA%\Progr
+
+ **Duplicate removal asks for confirmation.** Renaming, moving, cleanup and undo start immediately. Try them on a folder of sample files first.
+
+-| Where you right-click       | Date renames and extension normalization    | Duplicates, move and cleanup |
+-|-----------------------------|---------------------------------------------|------------------------------|
+-| One or more files           | Only the selected files                     | Hidden                       |
+-| One folder                  | Files in that folder and its subfolders     | Available                    |
+-| Multiple folders            | Files throughout each selected folder tree  | Hidden                       |
+-| Empty space inside a folder | Files in the open folder and its subfolders | Available                    |
++| Where you right-click               | Date renames and extension normalization    | Duplicates                       | Move and cleanup |
++| ----------------------------------- | ------------------------------------------- | -------------------------------- | ---------------- |
++| Files or a mix of files and folders | Selected files and folder trees             | Hidden                           | Hidden           |
++| One folder                          | Files in that folder and its subfolders     | Include subfolders               | Available        |
++| Multiple folders                    | Files throughout each selected folder tree  | One scan across all folder trees | Hidden           |
++| Empty space inside a folder         | Files in the open folder and its subfolders | Include subfolders               | Available        |
+
+ Renaming leaves folder names unchanged. ZIP archives count as files, even when Explorer can open them like folders. Explorer Utils skips hidden and system items, symbolic links, junctions, other reparse points, and its own installation and undo history folders. If a selection exceeds the Windows command-line limit, select fewer items at a time.
+
+@@ -44,7 +44,7 @@ All six commands use `yyMMddHHmmssfff` for the local **creation time** or **last
+ For example, take `Pictures\Summer Vacation.jpg` with a timestamp of December 10, 2026 at 05:13:00.123.
+
+ | Format                    | Example result                 |
+-|---------------------------|--------------------------------|
++| ------------------------- | ------------------------------ |
+ | First word + timestamp    | `Summer 261210051300123.jpg`   |
+ | Parent folder + timestamp | `Pictures 261210051300123.jpg` |
+ | Timestamp                 | `261210051300123.jpg`          |
+@@ -61,16 +61,16 @@ To keep JPEG photos together in Explorer, the command uses `.jpg` for `.jpg`, `.
+
+ ### Remove duplicates
+
+-Right-click a folder or empty space inside it. Explorer Utils checks **only the files directly in that folder**. Files with different names or extensions can match. The command tells you which copies to remove.
++Select one or more folders, or right-click empty space in an open folder. Explorer Utils searches **all selected folders and their subfolders together**. A copy in one folder can match a file in another, even if the names or extensions differ. Selecting both a folder and its subfolder counts each file once. You review one combined result and can undo the whole batch.
+
+ | Command                                  | Copy kept in each group    |
+-|------------------------------------------|----------------------------|
++| ---------------------------------------- | -------------------------- |
+ | Remove · Old duplicates by creation time | Latest creation time       |
+ | Remove · New duplicates by creation time | Earliest creation time     |
+ | Remove · Old duplicates by modified time | Latest modification time   |
+ | Remove · New duplicates by modified time | Earliest modification time |
+
+-For example, if three photos have identical contents, **Remove · Old duplicates by creation time** keeps the most recently created photo and counts the other two as duplicates. If timestamps tie, the first filename alphabetically wins.
++For example, if three photos have identical contents, **Remove · Old duplicates by creation time** keeps the most recently created photo and counts the other two as duplicates. If timestamps tie, the first filename alphabetically wins. If names also match, the first full path alphabetically wins regardless of selection order.
+
+ **Why do two identical-looking photos stay in the folder?** Explorer Utils checks the bytes in each file. Different file sizes rule out a match immediately. Two JPEGs can look alike and still differ because of compression or embedded metadata. For files of the same size, Explorer Utils computes SHA-256 hashes locally and compares matching files byte for byte. The scan excludes empty files, hard links and offline files.
+
+@@ -140,9 +140,9 @@ dotnet run --project .\tests\windows-explorer-utils.Tests.csproj -c Release --no
+ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build.ps1
+ ```
+
+-The console tests run real shell operations in disposable folders with isolated history and Explorer undo recording disabled. They cover the six timestamp formats, extension normalization, four duplicate rules, confirmation, cancellation, collisions, selection scope, moves, cleanup and undo retries. They also check that changed files and permanent deletion are rejected. Run the console project directly to execute these checks. `Build.ps1` compiles the native extension and publishes the development package to `bin\Package` without registering it.
++The console tests run real shell operations in disposable folders with isolated history and Explorer undo recording disabled. They cover the six timestamp formats, extension normalization, four duplicate rules across one or more folders, confirmation, cancellation, collisions, selection scope, moves, cleanup and undo retries. They also check that changed files and permanent deletion are rejected. Run the console project directly to execute these checks. `Build.ps1` compiles the native extension and publishes the development package to `bin\Package` without registering it.
+
+-On a local drive with recycling enabled, use the optional integration check to recycle two disposable files, verify that an occupied path blocks a restore, and retry the undo.
++On a local drive with recycling enabled, use the optional integration check to recycle two disposable files, verify that an occupied path blocks a restore, and retry the undo. The check also recycles copies from two separate folders and restores both in one undo.
+
+ ```powershell
+ dotnet run --project .\tests\windows-explorer-utils.Tests.csproj -c Release -- --recycle-bin
+diff --git a/ShellExtension/ExplorerCommand.cpp b/ShellExtension/ExplorerCommand.cpp
+index 24b1a646f14f6f3083b74cdbb1d27c181675e522..6fbccd7302a5a6839243c6892788d11932f75de1 100644
+--- a/ShellExtension/ExplorerCommand.cpp
++++ b/ShellExtension/ExplorerCommand.cpp
+@@ -11,12 +11,18 @@ using namespace Microsoft::WRL;
+
+ static HMODULE module;
+
++enum class Scope {
++    Items,
++    Folders,
++    SingleFolder
++};
++
+ struct Command {
+     ULONG id;
+     PCWSTR title;
+     PCWSTR action;
+     EXPCMDFLAGS flags = ECF_DEFAULT;
+-    bool folderOnly = false;
++    Scope scope = Scope::Items;
+ };
+
+ // The Windows 11 flyout skips untitled separators. Make the disabled line the
+@@ -34,14 +40,18 @@ static constexpr Command commands[] = {
+     {6, L"Rename · Parent folder + modified time", L"ModifiedParent"},
+     {7, L"Rename · Modified timestamp", L"ModifiedFull"},
+     {8, divider, nullptr, ECF_ISSEPARATOR},
+-    {13, L"Remove · Old duplicates by creation time", L"RemoveOldCreated", ECF_DEFAULT, true},
+-    {14, L"Remove · New duplicates by creation time", L"RemoveNewCreated", ECF_DEFAULT, true},
+-    {15, divider, nullptr, ECF_ISSEPARATOR, true},
+-    {16, L"Remove · Old duplicates by modified time", L"RemoveOldModified", ECF_DEFAULT, true},
+-    {17, L"Remove · New duplicates by modified time", L"RemoveNewModified", ECF_DEFAULT, true},
+-    {18, divider, nullptr, ECF_ISSEPARATOR, true},
+-    {9, L"Move files to current folder", L"Move", ECF_DEFAULT, true},
+-    {10, L"Remove empty subdirectories", L"Clean", ECF_DEFAULT, true},
++    {13, L"Remove · Old duplicates by creation time", L"RemoveOldCreated", ECF_DEFAULT,
++        Scope::Folders},
++    {14, L"Remove · New duplicates by creation time", L"RemoveNewCreated", ECF_DEFAULT,
++        Scope::Folders},
++    {15, divider, nullptr, ECF_ISSEPARATOR, Scope::Folders},
++    {16, L"Remove · Old duplicates by modified time", L"RemoveOldModified", ECF_DEFAULT,
++        Scope::Folders},
++    {17, L"Remove · New duplicates by modified time", L"RemoveNewModified", ECF_DEFAULT,
++        Scope::Folders},
++    {18, divider, nullptr, ECF_ISSEPARATOR, Scope::Folders},
++    {9, L"Move files to current folder", L"Move", ECF_DEFAULT, Scope::SingleFolder},
++    {10, L"Remove empty subdirectories", L"Clean", ECF_DEFAULT, Scope::SingleFolder},
+     {19, L"Normalize file extensions", L"NormalizeExtensions"},
+     {11, divider, nullptr, ECF_ISSEPARATOR},
+     {12, L"Undo last operation", L"Undo"},
+@@ -162,19 +172,24 @@ public:
+             return E_FAIL;
+         }
+         if (count) {
+-            const bool folderOnly = commands[index].folderOnly;
+-            if (folderOnly && count != 1) {
++            const auto scope = commands[index].scope;
++            if (scope == Scope::SingleFolder && count != 1) {
+                 return S_OK;
+             }
+-            // Explorer also marks browsable files such as ZIP archives as folders.
+-            const SFGAOF mask = folderOnly ? SFGAO_FILESYSTEM | SFGAO_FOLDER | SFGAO_STREAM : SFGAO_FILESYSTEM;
++            const SFGAOF required =
++                scope == Scope::Items ? SFGAO_FILESYSTEM : SFGAO_FILESYSTEM | SFGAO_FOLDER;
+             SFGAOF attributes = 0;
+-            HRESULT hr = items->GetAttributes(SIATTRIBFLAGS_AND, mask, &attributes);
+-            if (FAILED(hr) || !(attributes & SFGAO_FILESYSTEM)) {
++            if (FAILED(items->GetAttributes(SIATTRIBFLAGS_AND, required, &attributes)) ||
++                (attributes & required) != required) {
+                 return S_OK;
+             }
+-            if (folderOnly && (!(attributes & SFGAO_FOLDER) || (attributes & SFGAO_STREAM))) {
+-                return S_OK;
++            // ZIPs can also have SFGAO_FOLDER. Reject a stream anywhere in a folder selection.
++            if (scope != Scope::Items) {
++                SFGAOF streams = 0;
++                if (FAILED(items->GetAttributes(SIATTRIBFLAGS_OR, SFGAO_STREAM, &streams)) ||
++                    (streams & SFGAO_STREAM)) {
++                    return S_OK;
++                }
+             }
+         }
+         *state = (commands[index].flags & ECF_ISSEPARATOR) ? ECS_DISABLED : ECS_ENABLED;
+@@ -316,4 +331,4 @@ STDAPI DllGetClassObject(REFCLSID clsid, REFIID iid, void** result) {
+
+ STDAPI DllCanUnloadNow() {
+     return Module<InProc>::GetModule().GetObjectCount() == 0 ? S_OK : S_FALSE;
+-}
+\ No newline at end of file
++}
+diff --git a/docs/store/LISTING.md b/docs/store/LISTING.md
+index 79c1a6700f203db3880ecbe101fb551ea1d97ee4..33fcdeef91b904dec685af60ba5462b4f37c47fc 100644
+--- a/docs/store/LISTING.md
++++ b/docs/store/LISTING.md
+@@ -14,7 +14,7 @@ Use the creation time or last modified time on its own, after the first word of
+
+ Choose Normalize file extensions to change Notes.PDF to Notes.pdf or bring JPEG photos together under .jpg. This changes filenames only, preserving the original image quality. If Photo.jpg already exists, Photo.JPEG becomes Photo (1).jpg.
+
+-Find byte-for-byte copies in one folder, even when their names differ. Photos saved with different compression or metadata stay separate. Keep the oldest or newest copy by creation or modified time. The scan skips subfolders. Review the duplicate count, the space those copies take up, and which copy stays. Choose Delete to send extra copies to the Windows Recycle Bin or Cancel to leave them in place.
++Find byte-for-byte copies across one or more selected folders, even when their names differ. Photos saved with different compression or metadata stay separate. Keep the oldest or newest copy by creation or modified time. The scan includes subfolders. Review the duplicate count, the space those copies take up, and which copy stays. Choose Delete to send extra copies to the Windows Recycle Bin or Cancel to leave them in place.
+
+ To bring files up from nested folders, choose Move files to current folder. Follow up with Remove empty subdirectories to clear out the folders left behind.
+
+@@ -28,7 +28,7 @@ Explorer Utils works locally without an account. Find it in File Explorer after
+
+ - Six ways to rename files using creation or modification time
+ - Lowercase file extensions and use .jpg for JPEG variants such as .jpeg and .jfif
+-- Review exact duplicates in one folder and recycle extra copies after confirmation
++- Review exact duplicates across selected folders and recycle extra copies after confirmation
+ - Move nested files into one folder without replacing names already in use
+ - Remove empty subdirectories while keeping the starting folder
+ - Follow progress and review errors in each command’s own window
+diff --git a/tests/Program.cs b/tests/Program.cs
+index 2ff772623acb56c3842afe038f458340c44afa97..a453c145519cf7bcd7f947238ede7099e8cbba2f 100644
+--- a/tests/Program.cs
++++ b/tests/Program.cs
+@@ -34,12 +34,14 @@ internal static class Program
+             LateCollision();
+             DuplicateRules();
+             DuplicateScope();
++            MultipleDuplicateFolders();
+             DuplicateConfirmation();
+             RecycleGuards();
+             ExpiredRecycleEntry();
+             if (Environment.GetCommandLineArgs().Contains("--recycle-bin"))
+             {
+                 RecycleAndUndo();
++                RecycleAcrossFolders();
+             }
+
+             Console.WriteLine("All Explorer Utils checks passed.");
+@@ -533,6 +535,9 @@ internal static class Program
+             Console.WriteLine("SKIP  Symbolic link creation is unavailable on this computer.");
+         }
+
++        var finder = new DuplicateFinder(History, Updates.Add, (_, ex) => throw ex, default);
++        var scan = finder.Scan(DuplicateRule.For(FileAction.RemoveOldCreated)!, [folder.FullName]);
++        Check(scan.Summary.Scanned == 1, "Duplicate scan went through a symbolic link.");
+         Run(FileAction.ModifiedFull, folder.FullName, original);
+         Check(File.Exists(untouched) && !File.Exists(original) && Updates[^1].Total == 1, "Incorrect recursion.");
+         Run(FileAction.Undo);
+@@ -694,8 +699,6 @@ internal static class Program
+             "Wrong final progress for an empty folder.");
+         string file = Path.Combine(folder, "file");
+         File.WriteAllText(file, "same");
+-        File.WriteAllText(Path.Combine(nested, "inside"), "same");
+-        File.WriteAllText(Path.Combine(nested, "copy"), "same");
+         File.WriteAllText(Path.Combine(folder, "empty"), "");
+         File.WriteAllText(Path.Combine(folder, "blank"), "");
+         foreach (var attr in new[] { FileAttributes.Hidden, FileAttributes.System })
+@@ -720,19 +723,130 @@ internal static class Program
+         };
+         var errors = operation.Run(FileAction.RemoveNewModified, [folder]);
+         Check(errors.Count == 0 && reviews == 1, "Zero results must be shown once. " + string.Join(" ", errors));
+-        Check(Directory.GetFiles(nested).Length == 2 && Directory.GetFiles(folder).Length == 7,
+-            "Excluded files changed.");
+-        Check(Execute(FileAction.RemoveOldCreated, folder, nested).Count != 0, "Multiple folders accepted.");
++        Check(Directory.GetFiles(folder).Length == 7, "Excluded files changed.");
++
++        File.WriteAllText(Path.Combine(nested, "inside"), "same");
++        File.WriteAllText(Path.Combine(nested, "copy"), "same");
++        var hidden = Directory.CreateDirectory(Path.Combine(folder, "private"));
++        hidden.Attributes |= FileAttributes.Hidden;
++        File.WriteAllText(Path.Combine(hidden.FullName, "ignore.bin"), "same");
++        var rule = DuplicateRule.For(FileAction.RemoveOldCreated)!;
++        foreach (var paths in new[] { new[] { folder }, new[] { folder, nested, folder }, new[] { nested, folder } })
++        {
++            var (summary, changes) = finder.Scan(rule, paths);
++            Check(summary is { Scanned: 3, Skipped: 6, Copies: 2, Groups: 1, Bytes: 8 },
++                "Recursive scan must visit each eligible file once and skip hidden subtrees.");
++            Check(changes.Select(c => c.OriginalPath).Distinct().Count() == 2 &&
++                  changes.All(c => c.Duplicate!.Keep.Path != c.OriginalPath), "Invalid overlapping selection.");
++        }
++
++        Check(Execute(FileAction.RemoveOldCreated, folder, file).Count != 0, "Mixed selection accepted.");
+         Check(Execute(FileAction.RemoveNewModified, file).Count != 0, "Individual file accepted.");
+         Check(Execute(FileAction.RemoveOldCreated, History).Count != 0, "Undo history folder accepted.");
+         Check(Execute(FileAction.RemoveNewModified, AppContext.BaseDirectory).Count != 0, "App folder accepted.");
+         Check(!Directory.GetFiles(History).Any(), "An empty scan left undo history.");
++        File.Delete(Path.Combine(nested, "inside"));
++        File.Delete(Path.Combine(nested, "copy"));
+         string unique = Path.Combine(folder, "unique.bin");
+         File.WriteAllText(unique, "a unique length");
+         Run(FileAction.RemoveOldCreated, folder);
+         Check(Updates.Any(p => p.Description == "Checking file “unique.bin”" && p.DuplicatesFound == 0),
+             "A file with a unique size had no progress update.");
+-        Console.WriteLine("PASS  Non-recursive folder scan, exclusions, hard links and zero-result confirmation");
++        Console.WriteLine("PASS  Recursive scan, overlapping roots, exclusions, hard links and zero-result confirmation");
++    }
++
++    private static void MultipleDuplicateFolders()
++    {
++        var root = Directory.CreateDirectory(Path.Combine(Input, "Multiple folders"));
++        var left = root.CreateSubdirectory("A folder").FullName;
++        var right = root.CreateSubdirectory("B 海").FullName;
++        var a = Path.Combine(left, "same.bin");
++        var b = Path.Combine(Directory.CreateDirectory(Path.Combine(right, "one", "two")).FullName, "same.bin");
++        var time = new DateTime(2024, 3, 10, 6, 30, 0, DateTimeKind.Utc);
++        File.WriteAllText(a, "same");
++        File.WriteAllText(b, "same");
++        File.SetCreationTimeUtc(a, time);
++        File.SetCreationTimeUtc(b, time.AddDays(1));
++        File.SetLastWriteTimeUtc(a, time.AddDays(3));
++        File.SetLastWriteTimeUtc(b, time.AddDays(2));
++        var finder = new DuplicateFinder(History, Updates.Add, (_, ex) => throw ex, default);
++
++        foreach (var (action, keep) in new[]
++                 {
++                     (FileAction.RemoveNewCreated, a),
++                     (FileAction.RemoveOldCreated, b),
++                     (FileAction.RemoveNewModified, b),
++                     (FileAction.RemoveOldModified, a)
++                 })
++        {
++            var (summary, changes) = finder.Scan(DuplicateRule.For(action)!,
++                [right, left, left + Path.DirectorySeparatorChar]);
++            Check(summary is { FolderCount: 2, Scanned: 2, Copies: 1, Groups: 1, Bytes: 4 },
++                $"Wrong combined scan for {action}.");
++            Check(changes.Single().Duplicate!.Keep.Path == keep && changes.Single().OriginalPath == (keep == a ? b : a),
++                $"Wrong retained file for {action}.");
++            Check(Updates[^1] is { Completed: 2, Total: 2, DuplicatesFound: 1 }, "Expected combined progress.");
++        }
++
++        File.SetLastWriteTimeUtc(a, time);
++        File.SetLastWriteTimeUtc(b, time);
++        var rule = DuplicateRule.For(FileAction.RemoveNewModified)!;
++        foreach (var paths in new[] { new[] { left, right }, new[] { right, left } })
++        {
++            Check(finder.Scan(rule, paths).Changes.Single().Duplicate!.Keep.Path == a,
++                "A timestamp and filename tie must use the full path.");
++        }
++
++        int reviews = 0;
++        var operation = new FileOperations(History, Updates.Add, shellUndo: false)
++        {
++            ConfirmDuplicates = result =>
++            {
++                reviews++;
++                Check(result is { FolderCount: 2, Copies: 1, Bytes: 4 }, "Review must cover both folders.");
++                return false;
++            }
++        };
++        var errors = operation.Run(FileAction.RemoveOldModified, [left, right]);
++        Check(errors.Count == 0 && reviews == 1 && File.Exists(a) && File.Exists(b), "Declining changed files.");
++        var invalid = new FileOperations(History, Updates.Add, shellUndo: false)
++        {
++            ConfirmDuplicates = _ =>
++            {
++                reviews++;
++                return false;
++            }
++        };
++        Check(invalid.Run(FileAction.RemoveOldModified, [left, right, a]).Count > 0 && reviews == 1,
++            "An invalid selection must be rejected before review.");
++        Check(Execute(FileAction.RemoveOldModified, left, Path.Combine(right, "missing")).Count > 0,
++            "A missing root must abort the entire selection.");
++        var protectedTree = new DuplicateFinder(right, Updates.Add, (_, ex) => throw ex, default);
++        Check(protectedTree.Scan(rule, [root.FullName]).Summary is { Scanned: 1, Copies: 0 },
++            "Recursion entered a protected directory.");
++        using var cancel = new CancellationTokenSource();
++        var cancelled = new FileOperations(History, p =>
++        {
++            if (p.Total == 2)
++            {
++                cancel.Cancel();
++            }
++        }, shellUndo: false)
++        {
++            ScanCancellation = cancel.Token,
++            ConfirmDuplicates = _ =>
++            {
++                reviews++;
++                return false;
++            }
++        };
++        Check(cancelled.Run(FileAction.RemoveOldModified, [left, right]).Count == 0 &&
++              cancel.IsCancellationRequested && reviews == 1 && File.Exists(a) && File.Exists(b),
++            "Cancelled recursive review changed files or asked for confirmation.");
++        Check(Execute(FileAction.Move, left, right).Count > 0 && Execute(FileAction.Clean, left, right).Count > 0,
++            "Move and empty-folder cleanup must still require a single root.");
++        Check(!Directory.GetFiles(History).Any(), "Declined or invalid selections created undo history.");
++        Console.WriteLine("PASS  Cross-folder duplicate rules, aliases, ties, scope and one combined review");
+     }
+
+     private static void DuplicateConfirmation()
+@@ -900,6 +1014,34 @@ internal static class Program
+         Console.WriteLine("PASS  Expired Recycle Bin entries report the missing item and allow the next undo");
+     }
+
++    private static void RecycleAcrossFolders()
++    {
++        var root = Directory.CreateDirectory(Path.Combine(Input, "Recycle across folders"));
++        var files = new[] { "A", "B", "C" }
++            .Select(name => Path.Combine(root.CreateSubdirectory(Path.Combine(name, "nested")).FullName, "copy.txt"))
++            .ToArray();
++        var time = DateTime.UtcNow.AddMinutes(-5);
++        for (int i = 0; i < files.Length; i++)
++        {
++            File.WriteAllText(files[i], "cross-folder test");
++            File.SetLastWriteTimeUtc(files[i], time.AddSeconds(i));
++        }
++
++        var operation = new FileOperations(History, Updates.Add, shellUndo: false)
++        {
++            ConfirmDuplicates = summary => summary is { FolderCount: 3, Copies: 2, Groups: 1 }
++        };
++        var folders = root.GetDirectories().Select(directory => directory.FullName).ToArray();
++        var errors = operation.Run(FileAction.RemoveNewModified, folders);
++        Check(errors.Count == 0 && File.Exists(files[0]) && !File.Exists(files[1]) && !File.Exists(files[2]),
++            "Expected one retained copy across three folders. " + string.Join(" ", errors));
++        Check(Directory.GetFiles(History).Length == 1, "Expected a single undo batch.");
++        Run(FileAction.Undo);
++        Check(files.All(path => File.ReadAllText(path) == "cross-folder test") && !Directory.GetFiles(History).Any(),
++            "Undo did not restore the original folders in one batch.");
++        Console.WriteLine("PASS  Recycle across folders and restore with one undo");
++    }
++
+     private static void RecycleAndUndo()
+     {
+         string folder = Directory.CreateDirectory(Path.Combine(Input, "Recycle")).FullName;
