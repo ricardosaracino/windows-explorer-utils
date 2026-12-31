@@ -2,42 +2,7 @@ using System.Diagnostics;
 
 namespace ExplorerUtils;
 
-// The worker can outlive a dismissed window. It only publishes data and never holds a form.
-internal sealed class OperationStatus {
-
-    private volatile OperationProgress? progress;
-    private volatile DuplicateSummary? review;
-    private volatile IReadOnlyList<string>? result;
-
-    public OperationProgress? Progress => progress;
-    public DuplicateSummary? Review => review;
-    public bool Finished => result is not null;
-    public IReadOnlyList<string> Errors => result ?? [];
-    public bool Failed => Errors.Count != 0;
-    public TaskCompletionSource<bool> Decision { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-    public void Report(OperationProgress current) {
-
-        // Keep the final scan counts when the worker reports that no files were changed.
-        if (review is not { Copies: 0 }) {
-            progress = current;
-        }
-    }
-
-    public bool ConfirmDuplicates(DuplicateSummary summary) {
-
-        review = summary;
-
-        return summary.Copies > 0 && Decision.Task.GetAwaiter().GetResult();
-    }
-
-    public void Finish(IReadOnlyList<string> errors) {
-
-        result = errors;
-    }
-}
-
-internal sealed class ProgressDialog : Form {
+internal sealed class ProgressDialog : OperationDialog {
 
     // Label.AutoEllipsis also opens a tooltip. Keep long names inside the window.
     private sealed class ProgressLabel : Label {
@@ -49,93 +14,51 @@ internal sealed class ProgressDialog : Form {
         }
     }
 
-    private sealed class OperationProgressBar : ProgressBar {
-
-        public void ShowPercent(int percent) {
-
-            if (Style == ProgressBarStyle.Marquee) {
-                Style = ProgressBarStyle.Continuous;
-
-                // The .NET 10 dark theme animates a white bar behind the displayed percentage.
-                // Keep the native marquee, accessibility information and high-contrast rendering.
-                if (!SystemInformation.HighContrast && BackColor.GetBrightness() < 0.5f) {
-                    SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
-                }
-            }
-
-            if (Value == percent) {
-                return;
-            }
-
-            Value = percent;
-            Invalidate();
-        }
-
-        protected override void OnPaint(PaintEventArgs e) {
-
-            var fill = Rectangle.Inflate(ClientRectangle, -1, -1);
-            fill.Width = (int)Math.Round((double)fill.Width * Value / Maximum);
-            e.Graphics.FillRectangle(SystemBrushes.Highlight, fill);
-        }
-    }
-
     private readonly Label heading = new();
     private readonly Label percentage = new();
     private readonly ProgressLabel details = new();
     private readonly ProgressLabel count = new();
     private const string DismissHint = "Work continues if you dismiss this window.";
     private readonly Label hint = new() { AutoSize = true };
-    private readonly OperationProgressBar bar = new() { Style = ProgressBarStyle.Marquee, AccessibleName = "Progress" };
     private readonly Button recycle = new() { Text = "&Delete", Visible = false };
 
-    private readonly TextBox errorList = new() {
-        AccessibleName = "Errors",
-        Multiline = true,
-        ReadOnly = true,
-        BorderStyle = BorderStyle.None,
-        Visible = false
-    };
-
     private readonly Button dismiss = new() { Text = "&Dismiss", DialogResult = DialogResult.Cancel };
-    private readonly System.Windows.Forms.Timer timer = new() { Interval = 60 };
     private readonly Stopwatch elapsed = new();
-    private readonly CancellationTokenSource scanCancellation = new();
     private readonly string noun = "files";
     private bool scanning;
     private bool recycling;
 
-    public OperationStatus Status { get; } = new();
-    public CancellationToken ScanCancellation => scanCancellation.Token;
-
     private ProgressDialog() {
 
-        Text = Program.AppName;
-        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         FormBorderStyle = FormBorderStyle.FixedDialog;
-        StartPosition = FormStartPosition.CenterScreen;
         MaximizeBox = false;
         MinimizeBox = false;
-        AutoScaleMode = AutoScaleMode.Dpi;
-        AutoScaleDimensions = new SizeF(96, 96);
         ClientSize = new Size(490, 222);
         CancelButton = dismiss;
 
-        heading.Font = new Font("Segoe UI Semibold", 14);
-        percentage.Font = new Font("Segoe UI Semibold", 12);
         percentage.TextAlign = ContentAlignment.MiddleRight;
-        details.Font = new Font("Segoe UI", 10);
+        Load += (_, _) => ScaleFonts();
+        DpiChanged += (_, _) => ScaleFonts();
 
         heading.SetBounds(19, 16, 370, 32);
         percentage.SetBounds(390, 16, 80, 32);
         details.SetBounds(20, 56, 450, 22);
         hint.Location = new Point(20, 84);
-        bar.SetBounds(22, 114, 446, 12);
+        ProgressBar.SetBounds(22, 114, 446, 12);
         count.SetBounds(20, 136, 450, 22);
         recycle.SetBounds(208, 172, 152, 32);
         dismiss.SetBounds(370, 172, 98, 32);
 
         dismiss.Click += (_, _) => Close();
-        Controls.AddRange(heading, percentage, details, hint, bar, count, errorList, recycle, dismiss);
+        Controls.AddRange(heading, percentage, details, hint, ProgressBar, count, ErrorList, recycle, dismiss);
+    }
+
+    private void ScaleFonts() {
+
+        // Explicit fonts don't inherit the form's scaling when it moves between monitors.
+        heading.Font = new Font("Segoe UI Semibold", LogicalToDeviceUnits(19), GraphicsUnit.Pixel);
+        percentage.Font = new Font("Segoe UI Semibold", LogicalToDeviceUnits(16), GraphicsUnit.Pixel);
+        details.Font = new Font("Segoe UI", LogicalToDeviceUnits(13), GraphicsUnit.Pixel);
     }
 
     public ProgressDialog(string title, string message) : this() {
@@ -144,7 +67,7 @@ internal sealed class ProgressDialog : Form {
         heading.Text = title;
         details.Height = 52;
         details.Text = message;
-        bar.Visible = false;
+        ProgressBar.Visible = false;
         dismiss.Top = 116;
         dismiss.Text = "&Close";
     }
@@ -166,7 +89,7 @@ internal sealed class ProgressDialog : Form {
             _ => "Renaming files"
         };
         details.Text = action == FileAction.Undo ? "Reading undo history…" : "Checking the selection…";
-        hint.Text = scanning ? "Only files in this folder will be checked." : DismissHint;
+        hint.Text = scanning ? "Checking selected folders and their subfolders." : DismissHint;
         dismiss.Text = scanning ? "&Cancel" : "&Dismiss";
 
         FormClosing += (_, e) => {
@@ -179,29 +102,25 @@ internal sealed class ProgressDialog : Form {
             }
 
             e.Cancel = true;
-            scanCancellation.Cancel();
+            ScanSource.Cancel();
             dismiss.Enabled = false;
             hint.Text = "Cancelling the scan…";
         };
 
-        // Coalesce worker updates without holding up other Explorer commands.
-        timer.Tick += (_, _) => RefreshStatus();
-
         Shown += (_, _) => {
 
             elapsed.Start();
-            timer.Start();
+            StatusTimer.Start();
         };
     }
 
     private void EnableScanActions(DuplicateSummary summary) {
 
-        timer.Stop();
+        StatusTimer.Stop();
         scanning = false;
         dismiss.Focus();
 
         if (summary.Errors.Count > 0) {
-            count.Text += $" · {ErrorCount(summary.Errors)}";
             ShowErrors(summary.Errors, count.Bottom);
         }
 
@@ -213,9 +132,11 @@ internal sealed class ProgressDialog : Form {
             return;
         }
 
-        details.Text = $"{FormatSize(summary.Bytes)} to recycle. {summary.Rule.Description}";
-        hint.Text = "If times match, keep the first filename alphabetically.";
-        recycle.AccessibleDescription = $"{details.Text} {hint.Text}";
+        details.Text = summary.Rule.Description;
+        hint.Text = summary.FolderCount > 1
+            ? $"{summary.FolderCount:N0} selected folders · Ties use filename, then path."
+            : "If times match, compare filenames, then full paths.";
+        recycle.AccessibleDescription = $"{FileSize.Format(summary.Bytes)} to recycle. {details.Text} {hint.Text}";
         recycle.Click += (_, _) => BeginRecycling(summary.Copies);
         recycle.Visible = true;
     }
@@ -227,20 +148,17 @@ internal sealed class ProgressDialog : Form {
 
         var gap = LogicalToDeviceUnits(12);
         const int maxLines = 9;
-        errorList.ScrollBars = ScrollBars.None;
-        errorList.SetBounds(details.Left, top + gap, details.Width, maxLines * errorList.Font.Height);
-        errorList.BackColor = BackColor;
-        errorList.ForeColor = ForeColor;
-        errorList.Text = string.Join(Environment.NewLine + Environment.NewLine, errors);
-        var lines = errorList.GetLineFromCharIndex(errorList.TextLength) + 1;
+        ErrorList.ScrollBars = ScrollBars.None;
+        ErrorList.SetBounds(details.Left, top + gap, details.Width, maxLines * ErrorList.Font.Height);
+        SetErrors(errors);
+        var lines = ErrorList.GetLineFromCharIndex(ErrorList.TextLength) + 1;
 
         if (lines > maxLines) {
-            errorList.ScrollBars = ScrollBars.Vertical;
+            ErrorList.ScrollBars = ScrollBars.Vertical;
         }
 
-        errorList.Height = Math.Clamp(lines, 4, maxLines) * errorList.Font.Height + LogicalToDeviceUnits(4);
-        errorList.Visible = true;
-        recycle.Top = dismiss.Top = errorList.Bottom + gap;
+        ErrorList.Height = Math.Clamp(lines, 4, maxLines) * ErrorList.Font.Height + LogicalToDeviceUnits(4);
+        recycle.Top = dismiss.Top = ErrorList.Bottom + gap;
         ClientSize = new Size(ClientSize.Width, dismiss.Bottom + LogicalToDeviceUnits(18));
 
         var workArea = Screen.FromControl(this).WorkingArea;
@@ -248,24 +166,6 @@ internal sealed class ProgressDialog : Form {
         if (Bottom > workArea.Bottom) {
             Top = Math.Max(workArea.Top, workArea.Bottom - Height);
         }
-    }
-
-    private static string FormatSize(long bytes) {
-
-        if (bytes < 1024) {
-            return bytes == 1 ? "1 byte" : $"{bytes:N0} bytes";
-        }
-
-        string[] units = ["KB", "MB", "GB", "TB", "PB", "EB"];
-        var size = bytes / 1024d;
-        var unit = 0;
-
-        while (size >= 1024 && unit < units.Length - 1) {
-            size /= 1024;
-            unit++;
-        }
-
-        return $"{size:N1} {units[unit]}";
     }
 
     private void BeginRecycling(int copies) {
@@ -277,30 +177,40 @@ internal sealed class ProgressDialog : Form {
         dismiss.Text = "&Dismiss";
         Status.Report(new OperationProgress("Rechecking the files…", 0, copies));
         RefreshStatus();
-        timer.Start();
+        StatusTimer.Start();
         Status.Decision.SetResult(true);
     }
 
-    private void RefreshStatus() {
+    protected override void RefreshStatus() {
 
         var done = Status.Finished;
         var summary = scanning ? Status.Review : null;
 
         if (Status.Progress is { } current) {
-            details.Text = current.Description;
+            details.Text = current.ScanCounts is null ? current.Description : $"Scanning “{current.Description}”";
 
-            if (current.Total > 0 || done || summary is not null) {
-                var percent = current.Total > 0 ? (int)(100L * current.Completed / current.Total) : 100;
-                bar.ShowPercent(percent);
+            if (current.ScanCounts is { } scanCounts) {
+                count.Text = scanCounts;
+            } else if (current.Total > 0 || done || summary is not null) {
+                var percent = current.Percent;
+                ProgressBar.ShowPercent(percent);
                 percentage.Text = $"{percent}%";
-                count.Text = current.Total switch {
-                    _ when scanning => $"{summary?.Scanned ?? current.Completed:N0} of {current.Total:N0} " +
-                                       $"{(current.Total == 1 ? "file" : "files")} checked · {current.DuplicatesFound:N0} " +
-                                       $"{(current.DuplicatesFound == 1 ? "duplicate" : "duplicates")} found",
+                var counts = current.Total switch {
+                    _ when scanning =>
+                        $"{current.FileCount(summary?.Scanned)} checked · {current.DuplicatesFound:N0} " +
+                        $"{(current.DuplicatesFound == 1 ? "duplicate" : "duplicates")} found",
                     0 => "",
                     1 => $"1 {noun[..^1]}",
                     _ => $"{current.Completed:N0} of {current.Total:N0} {noun}"
                 };
+
+                if (summary is { Errors.Count: > 0 }) {
+                    counts += $" · {ErrorCount(summary.Errors)}";
+                }
+
+                count.Text = scanning || recycling
+                    ? $"{counts} · {FileSize.Format(summary?.Bytes ?? current.DuplicateBytes)}"
+                    : counts;
             }
         }
 
@@ -314,7 +224,7 @@ internal sealed class ProgressDialog : Form {
             return;
         }
 
-        if (scanning && scanCancellation.IsCancellationRequested) {
+        if (scanning && ScanSource.IsCancellationRequested) {
             Close();
 
             return;
@@ -324,12 +234,12 @@ internal sealed class ProgressDialog : Form {
         hint.Text = "";
 
         if (Status.Failed) {
-            timer.Stop();
-            percentage.Visible = bar.Visible = count.Visible = false;
+            StatusTimer.Stop();
+            percentage.Visible = ProgressBar.Visible = count.Visible = false;
             details.Text = recycling ? $"{details.Text} · {ErrorCount(Status.Errors)}" : ErrorCount(Status.Errors);
             ShowErrors(Status.Errors, details.Bottom);
         } else if (recycling) {
-            timer.Stop();
+            StatusTimer.Stop();
             hint.Text = "You can restore the files from the Recycle Bin.";
         } else if (scanning || elapsed.ElapsedMilliseconds >= 2000) {
             Close();
@@ -340,8 +250,6 @@ internal sealed class ProgressDialog : Form {
 
         if (disposing) {
             Status.Decision.TrySetResult(false);
-            timer.Dispose();
-            scanCancellation.Dispose();
         }
 
         base.Dispose(disposing);

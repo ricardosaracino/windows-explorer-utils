@@ -2,6 +2,45 @@
 
 ## Unreleased
 
+## [1.2.1.0] - Draft
+
+### Added
+
+- Use **Free up space** to preview files across selected folders and subfolders. Filter by extension, size, creation date and modification date, then sort the tree and check individual files or whole branches.
+- See how much space the checked files occupy before sending them to the Recycle Bin. Exclusions survive filtering, sorting and collapsing folders. Undo restores the files to their original locations.
+- Use the checkbox beside **Name** in **Free up space** to clear or select all matching files across folders. It includes collapsed branches and preserves the selection of files hidden by filters.
+- Double-click a folder in the **Free up space** preview to open it in File Explorer or a file to open it with its default Windows app. The preview checks the item again, preserves the selection and shows any errors in the same window.
+
+### Improved
+
+- Search all selected folders and their subfolders together for exact duplicates. Count each file once when selected folder trees overlap.
+- Show live folder and file counts in **Finding duplicates** and **Free up space**, then show the percentage of files checked once the total is known. Show the size of verified duplicates beside the count and track the size actually sent to the Recycle Bin.
+- Rule out unique sizes without opening those files. Compare same-size pairs directly and use SHA-256 to narrow larger groups before byte comparison. Recheck each pair before recycling.
+- Update the selection and parent totals in **Free up space** without rebuilding or sorting the tree for every checkbox. Resolve names and local dates as needed for display and sorting.
+- Skip file enumeration during empty-folder cleanup and skip files already at the destination when moving nested files.
+- Place the **Free up space** progress bar beside the file counts above the list during scanning and recycling. Remove the subtitle and the **Preview** label.
+- Use larger rounded checkboxes, white text on highlighted rows and a blue check on white for highlighted selections in **Free up space**.
+
+### Fixed
+
+- Show all four duplicate commands when several folders are selected. Review cross-folder matches once and undo the batch together.
+- Break ties between matching timestamps and filenames by full path. Ignore repeated paths to the same file and reject mixed folder and archive selections for duplicate removal.
+- Keep **Free up space** interactive after each Delete. Remove only files successfully recycled from the original scan, update file type counts and preserve filters, sorting, collapsed folders and unchecked items. Each batch has its own Undo entry.
+- Reject direct selections inside the installation and Undo history folders, including mixed selections. Keep similarly named folders available.
+- Check that the local package contains all required files before replacing a development registration.
+
+### Removed
+
+- Retire the completed Free up space handoff, its prototype screenshot and the duplicate removal patch.
+
+### Technical Changes
+
+- Share directory traversal and file identity checks between both scans. Recheck each reviewed file’s identity, attributes, size and timestamps before recycling and reject permanent deletion.
+- Share progress, cancellation, error display and cleanup between operation windows. Reuse path validation, installation checks and Undo record naming.
+- Cache the Explorer executable path for each loaded extension and reset the command enumerator safely if allocation fails.
+- Isolate console checks by file tree and history. Cover direct pair comparison, nested checkbox updates, protected paths and damaged Undo records.
+- Refresh the README, privacy policy, Store listing and all five screenshots. Verify the exported listing files against their sources during packaging.
+
 ## [1.1.0.0] - Draft
 
 ### Added

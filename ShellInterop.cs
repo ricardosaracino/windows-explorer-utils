@@ -46,10 +46,10 @@ internal static class ShellInterop {
             bin = shell.NameSpace(RecycleBin);
             item = bin.ParseName(change.NewPath);
 
-            if (item is null || !FilePlan.Paths.Equals((string)item.Path, change.NewPath) ||
-                !FilePlan.Paths.Equals((string)item.ExtendedProperty("System.Recycle.DeletedFrom"),
+            if (item is null || !FilePlan.PathComparer.Equals((string)item.Path, change.NewPath) ||
+                !FilePlan.PathComparer.Equals((string)item.ExtendedProperty("System.Recycle.DeletedFrom"),
                     Path.GetDirectoryName(change.OriginalPath)) ||
-                !FilePlan.Paths.Equals((string)item.ExtendedProperty("System.FileName"),
+                !FilePlan.PathComparer.Equals((string)item.ExtendedProperty("System.FileName"),
                     Path.GetFileName(change.OriginalPath))) {
                 throw new IOException("The original Recycle Bin entry could not be verified.");
             }

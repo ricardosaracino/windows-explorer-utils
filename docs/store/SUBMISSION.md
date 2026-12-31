@@ -19,9 +19,9 @@ Use Windows PowerShell on Windows 11 x64 with the .NET 10 SDK, Visual Studio 202
 | `publisher`            | `Package/Identity/Publisher`, including `CN=` |
 | `publisherDisplayName` | `Package/Properties/PublisherDisplayName`     |
 
-Before each release, review the [five screenshots, app tile and hero image](LISTING.md#listing-assets) in `docs/store`. Replace outdated images there using the same filenames. Check the folder commands, the 15-digit rename format and the scan results in both themes. Wait for progress to reach 100% before capturing the final counts.
+Before each release, review the [five screenshots, app tile and hero image](LISTING.md#listing-assets) in `docs/store`. Update these source files in place and preserve their names and order. Use sample files and check the menu labels, the checkbox beside **Name**, the 15-digit rename format, and the duplicate count and size in both themes. Wait for progress to reach 100% before capturing the final counts.
 
-Both preview and submission builds check the image formats and dimensions, then overwrite the copies in `Listing` with the original PNGs. Verify that all seven images match `docs/store`. The listing images are separate from the icons inside the MSIX.
+Both preview and submission builds validate the image formats and dimensions, refresh `Listing`, and compare the copied images, listing text and privacy policy with their sources. The README references the five source screenshots directly. Changes made inside `bin\Store` disappear on the next build.
 
 From the repository root, use the same .NET 10 SDK for the tests and packaging. On a local drive with recycling enabled, append `-- --recycle-bin` to the test command to check recycling, partial restore and retry with disposable files.
 
@@ -79,21 +79,23 @@ The build checks the unpacked MSIX for a single capability and [default MSIX vir
 
 ### runFullTrust
 
-Explorer Utils uses a native desktop File Explorer command and a Windows Forms executable. The executable uses Windows Shell file operations to rename or move selected files, record undo information, and show progress. Duplicate removal compares file contents locally and sends extra copies to the Recycle Bin after confirmation. Folder cleanup removes empty directories only. The app works with the current user's permissions and requests no elevation.
+Explorer Utils uses a native desktop File Explorer command and a Windows Forms executable. The executable uses Windows Shell file operations to rename or move selected files, record undo information, and show progress. Duplicate removal compares file contents locally. Free up space previews files by type, size and date. Both commands send files to the Recycle Bin only after confirmation. Folder cleanup removes empty directories only. The app works with the current user's permissions and requests no elevation.
 
 ## Notes for certification
 
 No sign-in, network connection, separate .NET installation, or administrator rights are needed to use the app. Open **Explorer Utils** from Start and verify that it shows directions for using the right-click menu. Close the message and open a new File Explorer window.
 
-1. Create a disposable folder in Documents with two subfolders containing sample text files.
+1. Create a disposable folder in Documents with two subfolders. Put one nonempty text file in each subfolder, with different contents.
 2. Right-click one file and choose **Explorer Utils → Rename · Creation timestamp**. Verify the 15-digit format `yyMMddHHmmssfff`, including the two-digit year, three millisecond digits and unchanged file extension. Choose **Undo last operation**. Repeat with **Rename · First word + creation time** and check that the same timestamp follows the first word.
 3. Right-click the folder background. Choose **Move files to current folder** and check that both files move up. **Dismiss** hides the progress window while work continues.
 4. Choose **Remove empty subdirectories**. Verify that the two empty folders disappear.
 5. Use **Undo last operation** twice to recreate the folders and return the files to their original locations.
-6. Right-click the top folder background. Verify that **Old** precedes **New** for both creation and modified time. Choose **Remove · New duplicates by creation time**. The files in the subfolders should be excluded. Check for **0 duplicates found** below the progress bar and choose **Close**.
-7. Create a nonempty text file in the top folder, then make a copy with a different name. Run the same command. Check that **Finding duplicates** stays open at 100% with **2 of 2 files checked · 1 duplicate found** below the bar. Press **Esc** and verify both files remain.
-8. Run the command again, choose **Delete** and verify that the older file remains in the folder and the newer copy is in the Recycle Bin. Use **Undo last operation** to restore the copy. If creation times match, the first filename alphabetically stays in the folder.
-9. Add a character to one of the two files and scan again. Check for **0 duplicates found**. Right-click a ZIP file and confirm that rename and undo are available while folder-only actions are hidden.
+6. Right-click the top folder background. Verify that **Old** precedes **New** for both creation and modified time. Choose **Remove · New duplicates by creation time**. Verify that both nested files are checked, with **0 duplicates found**, and choose **Close**.
+7. Copy the first file into the other subfolder with a different name. Select both subfolders and run the same command. Check that **Finding duplicates** stays open at 100% with **3 of 3 files checked · 1 duplicate found** followed by the duplicate’s size. Press **Esc** and verify all three files remain.
+8. Run the command again, choose **Delete** and verify that the older file remains and the newer copy is in the Recycle Bin. Use **Undo last operation** to restore the copy. If creation times match, the first filename alphabetically stays, with ties broken by full path.
+9. Give each file different contents and scan again. Check for **0 duplicates found**. Right-click a ZIP file and confirm that rename and undo are available while folder-only actions are hidden.
 10. Try renaming a disposable file under `%LOCALAPPDATA%` or `%APPDATA%`. Verify that the app explains the restriction and leaves the file unchanged.
 11. In a separate sample folder, create `Notes.TXT` and two copies of a JPEG named `Photo.jpg` and `Photo.JPEG`. Choose **Normalize file extensions** on the folder. Verify that it contains `Notes.txt`, `Photo.jpg`, and `Photo (1).jpg`. Choose **Undo last operation** and check the exact original spelling of all three names.
-12. Uninstall via **Settings → Apps → Installed apps** and check the menu in a new window. Windows normally removes the Store app's private undo history.
+12. Select the two sample subfolders and choose **Free up space**. Verify that **Move files to current folder** and **Remove empty subdirectories** are hidden. Check the progress and file counts above the list. Filter by type and size, uncheck a file, sort and verify that the selection persists. Choose **Cancel** and verify nothing changed.
+13. Reopen **Free up space**. Double-click a sample text file and a folder to verify that they open. Close them. Use the checkbox beside **Name** to clear the selection, check one file, and choose **Delete**. Verify that the file disappears from the preview while the other files and filters remain available. Select another file and repeat. Use **Undo last operation** twice and check each original location.
+14. Uninstall via **Settings → Apps → Installed apps** and check the menu in a new window. Windows normally removes the Store app's private undo history.

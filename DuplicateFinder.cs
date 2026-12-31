@@ -1,8 +1,4 @@
-using System.ComponentModel;
-using System.Runtime.InteropServices;
-using System.Runtime.InteropServices.ComTypes;
 using System.Security.Cryptography;
-using Microsoft.Win32.SafeHandles;
 
 namespace ExplorerUtils;
 
@@ -28,7 +24,7 @@ internal sealed record DuplicateRule(bool CreationTime, bool KeepOldest) {
 }
 
 internal sealed record DuplicateSummary(
-    string Folder,
+    int FolderCount,
     DuplicateRule Rule,
     int Scanned,
     int Skipped,
@@ -38,60 +34,24 @@ internal sealed record DuplicateSummary(
     public IReadOnlyList<string> Errors { get; init; } = [];
 }
 
-internal sealed record DuplicateFile(string Path, long Length, long Created, long Modified, uint Volume, ulong Id) {
-
-    internal const FileAttributes Excluded = FilePlan.Excluded | FileAttributes.Offline;
-
-    // Check link count and identity on the actual handle being read. Hard links are not reparse points.
-    [StructLayout(LayoutKind.Sequential)]
-    private struct FileInformation {
-        public FileAttributes Attributes;
-        public FILETIME Created, Accessed, Written;
-        public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
-    }
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileInformation info);
-
-    private static long UtcTicks(FILETIME time) =>
-        DateTime.FromFileTimeUtc(((long)time.dwHighDateTime << 32) | (uint)time.dwLowDateTime).Ticks;
-
-    public static FileStream OpenRead(string path) {
-
-        // Check before opening to avoid fetching a file that went offline after enumeration.
-        FilePlan.CheckParents(path);
-
-        return (File.GetAttributes(path) & Excluded) == 0
-            ? File.OpenRead(path)
-            : throw new IOException("The file is now hidden, offline, a system file or a link.");
-    }
-
-    public static DuplicateFile? Inspect(FileStream stream) {
-
-        if (!GetFileInformationByHandle(stream.SafeFileHandle, out var info)) {
-            throw new Win32Exception(Marshal.GetLastWin32Error());
-        }
-
-        if (info.Links != 1 || (info.Attributes & Excluded) != 0) {
-            return null;
-        }
-
-        return new DuplicateFile(stream.Name, ((long)info.SizeHigh << 32) | info.SizeLow, UtcTicks(info.Created),
-            UtcTicks(info.Written), info.Volume, ((ulong)info.IndexHigh << 32) | info.IndexLow);
-    }
-}
-
-internal sealed record DuplicatePair(DuplicateFile Keep, DuplicateFile Copy) {
+internal sealed record DuplicatePair(ScannedFile Keep, ScannedFile Copy) {
 
     // Repeat the comparison after confirmation. Either path may have changed while the dialog was open.
-    public void Verify(FileStream retained, FileStream copy, CancellationToken cancellation = default) {
+    public void Verify(FileStream retained, FileStream copy) {
 
-        if (Keep != DuplicateFile.Inspect(retained) || Copy != DuplicateFile.Inspect(copy) ||
+        if (!Matches(retained, copy, CancellationToken.None)) {
+            throw new IOException("The files have different contents.");
+        }
+    }
+
+    public bool Matches(FileStream retained, FileStream copy, CancellationToken cancellation) {
+
+        if (Keep != ScannedFile.Inspect(retained) || Copy != ScannedFile.Inspect(copy) ||
             Keep.Length != Copy.Length) {
             throw new IOException("A duplicate or its retained copy changed during the scan.");
         }
 
-        // The scan reuses the handle that was just hashed.
+        // The candidate may already have been read for hashing.
         retained.Position = 0;
         copy.Position = 0;
         Span<byte> left = stackalloc byte[16384];
@@ -103,9 +63,11 @@ internal sealed record DuplicatePair(DuplicateFile Keep, DuplicateFile Copy) {
             copy.ReadExactly(right[..read]);
 
             if (!left[..read].SequenceEqual(right[..read])) {
-                throw new IOException("The files have different contents.");
+                return false;
             }
         }
+
+        return true;
     }
 }
 
@@ -117,37 +79,16 @@ internal sealed class DuplicateFinder(
 
     public (DuplicateSummary Summary, List<Change> Changes) Scan(DuplicateRule rule, string[] paths) {
 
-        if (paths.Length != 1) {
-            throw new ArgumentException("Choose one folder to check for duplicates.");
-        }
-
-        var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(paths[0]));
-        FilePlan.CheckParents(folder);
-        var attributes = File.GetAttributes(folder);
-
-        if ((attributes & (FileAttributes.Directory | FilePlan.Excluded)) != FileAttributes.Directory ||
-            FilePlan.IsProtected(folder, historyFolder)) {
-            throw new ArgumentException("Choose a regular folder to check for duplicates.");
-        }
-
-        var files = new List<FileInfo>();
-        var skipped = 0;
-
-        foreach (var file in new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.TopDirectoryOnly)) {
-            cancellation.ThrowIfCancellationRequested();
-
-            if ((file.Attributes & DuplicateFile.Excluded) != 0 || file.Length == 0) {
-                skipped++;
-            } else {
-                files.Add(file);
-            }
-        }
-
+        // Enumeration already supplies sizes and times. Only open files with a possible size match.
+        var (rootCount, files, skipped) =
+            FolderScan.Walk(paths, historyFolder, error, report, folders: null, cancellation);
+        var seen = new HashSet<(uint Volume, ulong Id)>();
         var changes = new List<Change>();
-        var keepers = new HashSet<string>(FilePlan.Paths);
+        var keepers = new HashSet<string>(FilePlan.PathComparer);
         var scanned = 0;
         var completed = 0;
         long bytes = 0;
+        byte[]? buffer = null;
         var description = "No files to check.";
 
         foreach (var size in files.GroupBy(file => file.Length)) {
@@ -160,52 +101,65 @@ internal sealed class DuplicateFinder(
                 continue;
             }
 
-            // The first file for a hash is the one to keep, including alphabetical timestamp ties.
-            var hashes = new Dictionary<string, DuplicateFile>();
+            // A pair only needs a direct comparison. Hash larger groups to avoid comparing every pair.
+            var hashes = size.Count() > 2 ? new Dictionary<string, ScannedFile>() : null;
+            ScannedFile? first = null;
 
-            foreach (var file in size.OrderBy(rule.SortKey).ThenBy(file => file.Name, FilePlan.Paths)) {
-                cancellation.ThrowIfCancellationRequested();
+            // Resolve identical timestamps and filenames by full path, independent of selection order.
+            var ordered = size.OrderBy(rule.SortKey).ThenBy(file => file.Name, FilePlan.PathComparer)
+                .ThenBy(file => file.FullName, FilePlan.PathComparer)
+                .ThenBy(file => file.FullName, StringComparer.Ordinal);
+
+            foreach (var file in ordered) {
                 Checking(file);
+                cancellation.ThrowIfCancellationRequested();
                 var checking = file.FullName;
 
                 try {
 
-                    using var stream = DuplicateFile.OpenRead(file.FullName);
-                    var candidate = DuplicateFile.Inspect(stream);
+                    using var stream = ScannedFile.OpenRead(file.FullName);
+                    var candidate = ScannedFile.Inspect(stream);
 
-                    if (candidate is null) {
+                    if (candidate is null || !seen.Add((candidate.Volume, candidate.Id))) {
                         skipped++;
 
                         continue;
                     }
 
                     if (candidate.Length != file.Length || candidate.Created != file.CreationTimeUtc.Ticks ||
-                        candidate.Modified != file.LastWriteTimeUtc.Ticks) {
+                        candidate.Modified != file.LastWriteTimeUtc.Ticks || candidate.Attributes != file.Attributes) {
                         throw new IOException("The file changed during the scan.");
                     }
 
-                    // This worker stays on its STA thread for the following shell operation.
-                    var digest = SHA256.HashDataAsync(stream, cancellation).AsTask().GetAwaiter().GetResult();
-                    var hash = Convert.ToHexString(digest);
+                    var keep = first;
 
-                    if (hashes.TryGetValue(hash, out var keep)) {
-                        var pair = new DuplicatePair(keep, candidate);
-                        // Another operation may have renamed the keeper since we hashed it.
-                        checking = keep.Path;
-                        using var retained = DuplicateFile.OpenRead(keep.Path);
-                        checking = candidate.Path;
-                        pair.Verify(retained, stream, cancellation);
-                        changes.Add(new Change(candidate.Path, null, candidate.Length, candidate.Modified)
-                            { Duplicate = pair });
-                        keepers.Add(keep.Path);
-                        bytes += candidate.Length;
+                    if (hashes is not null) {
+                        var digest = Hash(stream);
+
+                        if (!hashes.TryGetValue(digest, out keep)) {
+                            hashes.Add(digest, candidate);
+                        }
                     } else {
-                        hashes.Add(hash, candidate);
+                        first = candidate;
+                    }
+
+                    if (keep is not null) {
+                        // Another operation may have renamed the keeper since it was checked.
+                        checking = keep.Path;
+                        using var retained = ScannedFile.OpenRead(keep.Path);
+                        checking = candidate.Path;
+                        var pair = new DuplicatePair(keep, candidate);
+
+                        if (pair.Matches(retained, stream, cancellation)) {
+                            changes.Add(Change.ForDuplicate(pair));
+                            keepers.Add(keep.Path);
+                            bytes += candidate.Length;
+                        }
                     }
 
                     scanned++;
 
-                } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception) {
+                } catch (Exception ex) when (FolderScan.IsFileError(ex)) {
 
                     skipped++;
                     error(checking, ex);
@@ -214,15 +168,37 @@ internal sealed class DuplicateFinder(
         }
 
         cancellation.ThrowIfCancellationRequested();
-        report(new OperationProgress(description, completed, files.Count) { DuplicatesFound = changes.Count });
+        ReportProgress();
 
-        return (new DuplicateSummary(folder, rule, scanned, skipped, keepers.Count, changes.Count, bytes), changes);
+        var summary = new DuplicateSummary(rootCount, rule, scanned, skipped, keepers.Count, changes.Count, bytes);
+
+        return (summary, changes);
+
+        string Hash(FileStream stream) {
+
+            // Stay on the scan worker and allow cancellation between blocks.
+            buffer ??= new byte[64 * 1024];
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            int read;
+
+            while ((read = stream.Read(buffer)) != 0) {
+                cancellation.ThrowIfCancellationRequested();
+                hash.AppendData(buffer, 0, read);
+            }
+
+            return Convert.ToHexString(hash.GetHashAndReset());
+        }
 
         void Checking(FileInfo file) {
 
             description = $"Checking file “{file.Name}”";
-            report(new OperationProgress(description, completed, files.Count) { DuplicatesFound = changes.Count });
+            ReportProgress();
             completed++;
         }
+
+        void ReportProgress() => report(new OperationProgress(description, completed, files.Count) {
+            DuplicatesFound = changes.Count,
+            DuplicateBytes = bytes
+        });
     }
 }

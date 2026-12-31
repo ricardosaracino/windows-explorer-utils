@@ -182,11 +182,16 @@ static void ExportListing(string listing) {
 
     Directory.CreateDirectory(listing);
 
-    foreach (string file in images.Append("LISTING.md")) {
-        File.Copy(Combine(source, file), Combine(listing, file), true);
+    foreach (string file in images.Append("LISTING.md").Append("PRIVACY.md")) {
+        var original = file == "PRIVACY.md" ? file : Combine(source, file);
+        var copy = Combine(listing, file);
+        File.Copy(original, copy, true);
+
+        if (Hash(original) != Hash(copy)) {
+            throw new InvalidDataException($"The listing copy of {file} differs from its source.");
+        }
     }
 
-    File.Copy("PRIVACY.md", Combine(listing, "PRIVACY.md"), true);
     File.Delete(Combine(listing, "Desktop.png")); // Remove the previous build's single overview.
 }
 
@@ -291,8 +296,10 @@ static string Hash(string file) {
 
     using var stream = File.OpenRead(file);
 
-    return Convert.ToHexString(SHA256.HashData(stream));
+    return StreamHash(stream);
 }
+
+static string StreamHash(Stream stream) => Convert.ToHexString(SHA256.HashData(stream));
 
 static void Archive(string path, CompressionLevel compression, params string[] files) {
 
@@ -317,7 +324,7 @@ static void Archive(string path, CompressionLevel compression, params string[] f
 
         using var stream = entry.Open();
 
-        if (Convert.ToHexString(SHA256.HashData(stream)) != Hash(file)) {
+        if (StreamHash(stream) != Hash(file)) {
             throw new InvalidDataException($"Corrupt {file} in {path}.");
         }
     }

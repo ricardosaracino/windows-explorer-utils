@@ -1,41 +1,27 @@
 # Explorer Utils
 
-Rename files by date, normalize file extensions, send duplicates to the Recycle Bin, move files out of nested folders, and remove empty subdirectories from the main Windows 11 context menu. Explorer Utils runs on demand and shows progress in a native Windows dialog.
+Right-click files, folders, or empty space in Windows 11 File Explorer and choose **Explorer Utils**. Rename files by date, normalize extensions, find exact duplicates, or review large files before recycling them.
 
 **[Get Explorer Utils from the Microsoft Store](https://apps.microsoft.com/detail/9nf62kgmrwg2)**
 
-[Install from source](#install-from-source) · [Rename formats](#rename-formats) · [File extensions](#normalize-file-extensions) · [Duplicates](#remove-duplicates) · [Undo](#undo) · [Store build](#microsoft-store-build) · [Privacy](PRIVACY.md) · [MIT license](LICENSE)
+[Commands](#choose-what-to-change) · [Free up space](#free-up-space) · [Duplicates](#remove-duplicates) · [Undo](#undo) · [Install from source](#install-from-source) · [Development](#development) · [Changelog](CHANGES.md) · [Privacy](PRIVACY.md)
 
-![Explorer Utils folder menu with Normalize file extensions, a batch rename in progress, and 30 duplicates ready for review](docs/store/01-folder-commands.png)
-
-## Install from source
-
-Use **Windows 11 x64** with Developer Mode enabled for local package registration. Install the .NET 9 SDK with the Windows Desktop runtime, the Visual Studio 2022 MSVC x64 build tools, and a Windows 10 or 11 SDK.
-
-From the repository root, run this command in Windows PowerShell.
-
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install.ps1
-```
-
-Open a new File Explorer window, right-click a file or folder, and choose **Explorer Utils**. The menu also appears when you right-click empty space inside a folder.
-
-The installer builds into `bin\Package`, copies the app to `%LOCALAPPDATA%\Programs\ExplorerUtils`, and registers it for the current user. Run it again to update. Wait for any active operation to finish before updating or uninstalling.
+![Explorer Utils folder commands beside the Free up space preview with 3 of 4 matching files selected for recycling](docs/store/01-folder-commands.png)
 
 ## Choose what to change
 
-**Duplicate removal asks for confirmation.** Renaming, moving, cleanup and undo start immediately. Try them on a folder of sample files first.
+**Duplicate removal and Free up space wait for you to choose Delete.** [Renaming](#rename-formats), [normalizing extensions](#normalize-file-extensions), [moving files, removing empty folders](#organize-a-folder) and [Undo](#undo) start immediately. Try them on a folder of sample files first.
 
-| Where you right-click       | Date renames and extension normalization    | Duplicates, move and cleanup |
-|-----------------------------|---------------------------------------------|------------------------------|
-| One or more files           | Only the selected files                     | Hidden                       |
-| One folder                  | Files in that folder and its subfolders     | Available                    |
-| Multiple folders            | Files throughout each selected folder tree  | Hidden                       |
-| Empty space inside a folder | Files in the open folder and its subfolders | Available                    |
+| Where you right-click               | Date renames and extension normalization    | Duplicates and Free up space     | Move and cleanup |
+|-------------------------------------|---------------------------------------------|----------------------------------|------------------|
+| Files or a mix of files and folders | Selected files and folder trees             | Hidden                           | Hidden           |
+| One folder                          | Files in that folder and its subfolders     | Include subfolders               | Available        |
+| Multiple folders                    | Files throughout each selected folder tree  | One scan across all folder trees | Hidden           |
+| Empty space inside a folder         | Files in the open folder and its subfolders | Include subfolders               | Available        |
 
 Renaming leaves folder names unchanged. ZIP archives count as files, even when Explorer can open them like folders. Explorer Utils skips hidden and system items, symbolic links, junctions, other reparse points, and its own installation and undo history folders. If a selection exceeds the Windows command-line limit, select fewer items at a time.
 
-Choose files and folders outside `%LOCALAPPDATA%` and `%APPDATA%`. Windows can redirect new items there to private app storage. Explorer Utils excludes these locations so that changes and undo remain visible in File Explorer.
+Choose files and folders outside `%LOCALAPPDATA%` and `%APPDATA%`. Windows can redirect new items there to private app storage. A direct selection in AppData, the installation folder or the Undo history folder stops the entire command. Folder scans skip those locations.
 
 ### Rename formats
 
@@ -51,7 +37,7 @@ For example, take `Pictures\Summer Vacation.jpg` with a timestamp of December 10
 
 The first word ends at the first space. The parent folder is the file’s immediate containing folder. If the prefix is empty, as with a parent folder at the root of a drive, the name starts with the timestamp. If a name is taken, Explorer Utils adds a number before the extension, such as `Summer 261210051300123 (1).jpg`.
 
-![Explorer Utils in the file context menu beside a batch rename showing Beach 0206.txt becoming Beach 261215174549123.txt](docs/store/02-batch-rename.png)
+![File commands and a batch rename changing Beach 0206.jpg to Beach 261215174549123.jpg](docs/store/02-batch-rename.png)
 
 ### Normalize file extensions
 
@@ -61,7 +47,7 @@ To keep JPEG photos together in Explorer, the command uses `.jpg` for `.jpg`, `.
 
 ### Remove duplicates
 
-Right-click a folder or empty space inside it. Explorer Utils checks **only the files directly in that folder**. Files with different names or extensions can match. The command tells you which copies to remove.
+Select one or more folders, or right-click empty space in an open folder. Explorer Utils searches **all selected folders and their subfolders together**. A copy in one folder can match a file in another, even if the names or extensions differ. Selecting both a folder and its subfolder counts each file once. You review one combined result and can undo the whole batch.
 
 | Command                                  | Copy kept in each group    |
 |------------------------------------------|----------------------------|
@@ -70,19 +56,38 @@ Right-click a folder or empty space inside it. Explorer Utils checks **only the 
 | Remove · Old duplicates by modified time | Latest modification time   |
 | Remove · New duplicates by modified time | Earliest modification time |
 
-For example, if three photos have identical contents, **Remove · Old duplicates by creation time** keeps the most recently created photo and counts the other two as duplicates. If timestamps tie, the first filename alphabetically wins.
+For example, if three photos have identical contents, **Remove · Old duplicates by creation time** keeps the most recently created photo and counts the other two as duplicates. If timestamps tie, the first filename alphabetically wins. If names also match, the first full path alphabetically wins regardless of selection order.
 
-**Why do two identical-looking photos stay in the folder?** Explorer Utils checks the bytes in each file. Different file sizes rule out a match immediately. Two JPEGs can look alike and still differ because of compression or embedded metadata. For files of the same size, Explorer Utils computes SHA-256 hashes locally and compares matching files byte for byte. The scan excludes empty files, hard links and offline files.
+File contents must match exactly. Two photos can look alike but have different compression or metadata. Explorer Utils rules out unique sizes without opening those files. It compares same-size pairs directly. For three or more files of the same size, it calculates SHA-256 hashes locally, then compares matching files byte for byte. Empty, offline and hard-linked files are ineligible for recycling.
 
-**Finding duplicates** shows the current filename above the progress bar and the running counts below it. **Cancel**, **Esc** or closing the window stops the scan without changing files.
+**Finding duplicates** first counts folders and files. Once the total is known, the progress bar shows the percentage checked. The line below shows the number of files checked, the number of duplicates found and their combined size. Choose **Cancel**, press **Esc** or close the window to leave the files alone.
 
-![Duplicate scan in progress with 206 of 700 files checked and 12 duplicates found](docs/store/03-duplicate-scan.png)
+![Duplicate scan with 206 of 700 files checked and 12 duplicates totaling 18.0 MB](docs/store/03-duplicate-scan.png)
 
-At 100%, the counts stay in the same window. With zero duplicates, choose **Close**. When there are matches, **Cancel** has focus in both light and dark modes. The window shows how much data will move to the Recycle Bin and which copy stays. If a file was renamed or moved during the scan, check the list of skipped paths before deciding whether to continue.
+At 100%, review which copy will stay and any errors. If a file moved during the scan, its path appears in the same window. With no matches, choose **Close**. When there are matches, **Cancel** has focus by default.
 
 ![Duplicate review in dark and light modes showing 45.0 MB to recycle and the rule to keep the oldest copy by modified time](docs/store/04-review-duplicates.png)
 
 Choose **Cancel** to leave the files alone or **Delete** to send the extra copies to the Windows Recycle Bin. Explorer Utils verifies each pair again and protects the retained file from changes while Windows recycles its duplicate. If a file has changed or Windows signals permanent deletion, the operation stops. You can [undo](#undo) copies already recycled.
+
+### Free up space
+
+Choose **Explorer Utils → Free up space** on one or more folders or the background of an open folder. The progress bar and counts appear above the file list. The scan includes subfolders and skips empty, offline and hard-linked files. **All matching files start checked, including files with no duplicate.**
+
+- **File type** lists each extension and its file count. Clear **All file types** to pick just a few types. Files without an extension appear under **No extension**.
+- **File size** accepts a minimum, a maximum or both. Enter a size such as `500 MB` or `1.5 GB`. Both limits are inclusive. A number without a unit means bytes.
+- **Date created** and **Date modified** work independently. Choose an age or a **Custom range**. Custom dates include both endpoints in local time.
+
+The filters work together on one scan. Files start in order of size, largest first. Click a column heading to sort within each folder. A folder’s size includes all matches inside it. The total above the list counts only checked files. In the [example above](#explorer-utils), leaving `Family.mov` unchecked brings the selection down to 5.8 GB.
+
+| Action                                             | Result                                                                                                                                            |
+|----------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------|
+| Click the checkbox beside **Name**                 | Clear all matching files, including collapsed branches. Click the empty box to select all matches. Files hidden by filters keep their selections. |
+| Click a row’s checkbox or press **Space**          | Toggle the file or folder. A minus means some files are checked. Clearing a folder also excludes files that later filters reveal.                 |
+| Click a folder arrow or use **Left** and **Right** | Collapse or expand the folder without changing the selection.                                                                                     |
+| Double-click a file or folder name                 | Open the file in its default app or the folder in File Explorer.                                                                                  |
+
+**Delete** rechecks the selected files and sends only checked matches to the Recycle Bin. Folders stay in place. The preview removes successful items and keeps failed items available for review. Keep filtering and delete another batch without rescanning. Reopen **Free up space** to see newly added files. Use [Undo](#undo) once per batch, starting with the most recent.
 
 ### Organize a folder
 
@@ -94,14 +99,14 @@ Choose **Cancel** to leave the files alone or **Delete** to send the extra copie
 
 **Dismiss** lets a batch finish in the background without reopening the window or showing a separate alert. You can start another command while a batch runs or while you review duplicates. Changes to the same files can cause a command to skip them or report a conflict.
 
-Successful renames, moves, cleanup and undo close automatically. After you choose **Delete**, the final Recycle Bin count stays visible until you close the window. If something goes wrong, the same window stays open so you can scroll through the errors and copy the details.
+Successful renames, moves, cleanup and Undo close automatically. Duplicate removal shows the number and size of the copies Windows recycled. Free up space returns to the remaining files. You can scroll through errors and copy their details in the same window.
 
-![Explorer Utils confirms that all 30 duplicates went to the Recycle Bin and can be restored](docs/store/05-recycle-bin.png)
+![Recycling complete with all 30 duplicates totaling 45.0 MB sent to the Recycle Bin](docs/store/05-recycle-bin.png)
 
 ## Undo
 
-- **Explorer Utils → Undo last operation** reverses the most recently completed batch across all folders, including duplicate removal and empty-folder cleanup. Undo skips batches still running or already being restored. After a move followed by cleanup, use it twice to restore the folders first and then move the files back.
-- **Ctrl+Z in File Explorer** reverses a rename, move or duplicate removal if it is the latest action on Windows’ undo stack.
+- **Explorer Utils → Undo last operation** reverses the most recently completed batch across all folders, including Free up space, duplicate removal and empty-folder cleanup. Undo skips batches still running or already being restored. After a move followed by cleanup, use it twice to restore the folders first and then move the files back.
+- **Ctrl+Z in File Explorer** reverses a rename, move or recycling batch if it is the latest action on Windows’ undo stack.
 - **Recycle Bin → Restore** brings back individual copies. If Windows has removed a copy from the bin, Explorer Utils reports the missing item and drops that entry so you can undo earlier batches.
 
 Explorer Utils keeps its own [local history](PRIVACY.md#undo-history) of up to ten completed, nonempty batches. Each running batch records its changes separately. It records paths, file sizes, and modification times. It stores no copies of file contents. If an operation stops midway, the changes that were recorded are still available to undo.
@@ -110,7 +115,23 @@ Before restoring anything, Explorer Utils reads the whole batch. If an entry is 
 
 Undo works in reverse order and recreates missing folders with inherited permissions. It skips files whose size or modification time changed and refuses to overwrite occupied paths. Resolve the conflict and run **Undo last operation** again to retry skipped entries. If Explorer already restored a file, Explorer Utils recognizes it when the path and metadata match.
 
-## Uninstall a source build
+## Install from source
+
+Use **Windows 11 x64** with Developer Mode enabled for local package registration. Install the .NET 9 SDK with the Windows Desktop runtime, the Visual Studio 2022 MSVC x64 build tools, and a Windows 10 or 11 SDK.
+
+From the repository root, run this command in Windows PowerShell.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install.ps1
+```
+
+Open a new File Explorer window, right-click a file or folder, and choose **Explorer Utils**. The menu also appears when you right-click empty space inside a folder.
+
+The installer builds into `bin\Package`, copies the app to `%LOCALAPPDATA%\Programs\ExplorerUtils`, and registers it for the current user. Run it again to update. Wait for any active operation to finish before updating or uninstalling.
+
+The installer verifies the required files before replacing the development registration. Keep the Store and development installations separate because they register the same Explorer command.
+
+### Uninstall a source build
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Uninstall.ps1
@@ -128,31 +149,28 @@ To build without installing, run `Build.ps1`. To register an existing build, run
 
 ### Checks
 
-Run these checks from the repository root in PowerShell. If clang-format is missing from your path, look under `VC\Tools\Llvm\x64\bin` in your Visual Studio installation. The Prettier command uses Node.js and npm.
+Run these commands from the repository root in Windows PowerShell. See [AGENTS.md](AGENTS.md) for formatting, Rider inspections and the full verification checklist.
 
 ```powershell
-clang-format --dry-run --Werror ShellExtension/ExplorerCommand.cpp
-npx.cmd --yes prettier@3.10.1 --check .
-dotnet restore windows-explorer-utils.sln -p:NuGetAudit=true -p:NuGetAuditMode=all
-dotnet format windows-explorer-utils.sln --verify-no-changes --no-restore
-dotnet build windows-explorer-utils.sln -c Release --no-restore -warnaserror
+dotnet build .\windows-explorer-utils.sln -c Debug -warnaserror
+dotnet build .\windows-explorer-utils.sln -c Release -warnaserror
 dotnet run --project .\tests\windows-explorer-utils.Tests.csproj -c Release --no-build
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build.ps1
 ```
 
-The console tests run real shell operations in disposable folders with isolated history and Explorer undo recording disabled. They cover the six timestamp formats, extension normalization, four duplicate rules, confirmation, cancellation, collisions, selection scope, moves, cleanup and undo retries. They also check that changed files and permanent deletion are rejected. Run the console project directly to execute these checks. `Build.ps1` compiles the native extension and publishes the development package to `bin\Package` without registering it.
+The [console runner](tests/Program.cs) gives every check a disposable folder and its own Undo history. It exercises real Windows Shell commands with Explorer undo recording disabled. The default checks cover file commands, scan rules, preview selection, cancellation, concurrent operations and Undo recovery.
 
-On a local drive with recycling enabled, use the optional integration check to recycle two disposable files, verify that an occupied path blocks a restore, and retry the undo.
+On a drive with recycling enabled, run the integration checks to send disposable files to the Windows Recycle Bin, restore them and retry conflicts.
 
 ```powershell
-dotnet run --project .\tests\windows-explorer-utils.Tests.csproj -c Release -- --recycle-bin
+dotnet run --project .\tests\windows-explorer-utils.Tests.csproj -c Release --no-build -- --recycle-bin
 ```
 
 ## Microsoft Store build
 
 The [Store packaging tool](Packaging/Program.cs) bundles the .NET 10 Windows Desktop runtime for Windows 11 x64. It uses the same Explorer commands and artwork as the source install. The tool builds separately so the local app and tests still work with the .NET 9 SDK. Building the package leaves the local Explorer registration unchanged.
 
-With the .NET 10 SDK and Windows SDK packaging tools installed, run the tests against the Store target and build a preview without a Store reservation. The commands use the same SDK lookup as `Build-Store.ps1`.
+With the .NET 10 SDK and Windows SDK packaging tools installed, test the Store target and create a preview without a reservation. The preview uses a test identity and writes to `bin\Store\Preview`.
 
 ```powershell
 $sdk = if (Test-Path .\bin\Toolchain\dotnet\dotnet.exe) { '.\bin\Toolchain\dotnet\dotnet.exe' } else { 'dotnet' }
@@ -161,7 +179,9 @@ $sdk = if (Test-Path .\bin\Toolchain\dotnet\dotnet.exe) { '.\bin\Toolchain\dotne
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build-Store.ps1 -Preview
 ```
 
-For a release, follow the [submission guide](docs/store/SUBMISSION.md) to configure the reserved identity and build a verified `.msixupload`. The guide includes the [listing copy and images](docs/store/LISTING.md), along with certification steps.
+The [listing copy and images](docs/store/LISTING.md) in `docs\store` are the originals. The packaging tool copies and verifies them in the build’s `Listing` folder. Edit the originals to keep the README and future builds in sync.
+
+For a release, follow the [submission guide](docs/store/SUBMISSION.md) to configure the reserved identity, build a verified `.msixupload` in `bin\Store\Submission`, and review the [Store change notes](CHANGES_STORE.md).
 
 ## Credits and license
 

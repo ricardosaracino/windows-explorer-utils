@@ -10,7 +10,7 @@ internal static class ShellBatch {
         Action<Change> success, Action<string, Exception> failed) {
 
         var operation = new IFileOperation();
-        var pending = new List<ItemProgress>();
+        var pending = new List<ItemProgress>(changes.Count);
         IShellItem? target = null;
 
         try {
@@ -20,8 +20,8 @@ internal static class ShellBatch {
             flags |= action switch {
                 // With PreserveFileExtensions the shell silently keeps the old extension.
                 FileAction.NormalizeExtensions => RenameOnCollision,
-                // The app reviews duplicates. PreDeleteItem refuses permanent deletion.
-                _ when changes.Any(change => change.Duplicate is not null) => RecycleOnDelete | NoRecursion,
+                // Only reviewed files can be recycled. PreDeleteItem refuses permanent deletion.
+                _ when changes.Any(change => change.Recycle != RecycleKind.None) => RecycleOnDelete | NoRecursion,
                 _ => RenameOnCollision | PreserveFileExtensions
             };
             operation.SetOperationFlags(shellUndo ? flags | AllowUndo | AddUndoRecord : flags);
@@ -35,7 +35,7 @@ internal static class ShellBatch {
 
                     try {
 
-                        if (change.Duplicate is not null) {
+                        if (change.Recycle != RecycleKind.None) {
                             operation.DeleteItem(source, sink);
                         } else if (change.IsRename) {
                             operation.RenameItem(source, Path.GetFileName(change.NewPath!), sink);
@@ -107,9 +107,7 @@ internal static class ShellBatch {
 
             FilePlan.CheckParents(change.OriginalPath);
 
-            if (!change.Matches(change.OriginalPath) ||
-                (File.GetAttributes(change.OriginalPath) & FilePlan.Excluded) != 0 ||
-                change.Exists(change.NewPath!)) {
+            if (!change.Matches(change.OriginalPath, FilePlan.Excluded) || change.Exists(change.NewPath!)) {
                 throw new IOException($"The file or destination changed during the operation. {change.OriginalPath}");
             }
         }
@@ -131,7 +129,7 @@ internal static class ShellBatch {
 
                 const uint fileSystemPath = 0x80058000; // SIGDN_FILESYSPATH
                 item.GetDisplayName(fileSystemPath, out var path);
-                success(change with { NewPath = path, Recycled = change.Duplicate is not null });
+                success(change with { NewPath = path, Recycled = change.Recycle != RecycleKind.None });
                 Finished = true;
 
             } finally {
@@ -162,17 +160,28 @@ internal static class ShellBatch {
             try {
 
                 // Reject the shell's permanent-delete path, even if the drive has no Recycle Bin.
-                if ((flags & DeleteRecycleIfPossible) == 0 || change.Duplicate is not { } duplicate) {
+                if ((flags & DeleteRecycleIfPossible) == 0 || change.Recycle == RecycleKind.None) {
                     throw new IOException("Windows cannot send this file to the Recycle Bin.");
                 }
 
                 starting(change);
 
+                if (change.Recycle == RecycleKind.ReviewedFile) {
+                    using var reviewed = ScannedFile.OpenRead(change.OriginalPath);
+
+                    if (change.ReviewedFile is null || ScannedFile.Inspect(reviewed) != change.ReviewedFile) {
+                        throw new IOException("The file changed after the preview. Scan again to review it.");
+                    }
+
+                    return;
+                }
+
                 // Hold the verified keeper open against writes and deletion until Windows finishes.
+                var duplicate = change.Duplicate ?? throw new IOException("Missing duplicate verification.");
                 checking = duplicate.Keep.Path;
-                retained = DuplicateFile.OpenRead(duplicate.Keep.Path);
+                retained = ScannedFile.OpenRead(duplicate.Keep.Path);
                 checking = change.OriginalPath;
-                using var stream = DuplicateFile.OpenRead(change.OriginalPath);
+                using var stream = ScannedFile.OpenRead(change.OriginalPath);
                 duplicate.Verify(retained, stream);
 
             } catch (Exception ex) {

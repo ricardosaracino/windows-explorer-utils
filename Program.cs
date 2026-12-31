@@ -32,17 +32,21 @@ internal static class Program {
 
         var history = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "ExplorerUtils", "History");
-        using var dialog = new ProgressDialog(action);
-        var status = dialog.Status;
+
+        using OperationDialog window = action == FileAction.FreeUpSpace
+            ? new FreeUpSpaceDialog()
+            : new ProgressDialog(action);
+        var status = window.Status;
         var operations = new FileOperations(history, status.Report) {
             ConfirmDuplicates = status.ConfirmDuplicates,
-            ScanCancellation = dialog.ScanCancellation
+            ReviewFiles = window is FreeUpSpaceDialog space ? space.ReviewFiles : null,
+            ScanCancellation = window.ScanCancellation
         };
+
         var worker = new Thread(() => status.Finish(operations.Run(action, args[1..])));
         worker.SetApartmentState(ApartmentState.STA);
-
-        dialog.Shown += (_, _) => worker.Start();
-        Application.Run(dialog);
+        window.Shown += (_, _) => worker.Start();
+        Application.Run(window);
 
         // Dismiss hides this window while its own batch continues in the background.
         worker.Join();

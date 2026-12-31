@@ -17,7 +17,14 @@ internal enum FileAction {
     RemoveNewCreated,
     RemoveOldModified,
     RemoveNewModified,
-    NormalizeExtensions
+    NormalizeExtensions,
+    FreeUpSpace
+}
+
+internal enum RecycleKind {
+    None,
+    Duplicate,
+    ReviewedFile
 }
 
 // A recycled file gets its destination from Windows after the shell operation.
@@ -28,15 +35,30 @@ internal sealed record Change(
     long Length = 0,
     long Modified = 0) {
 
-    [JsonIgnore] public DuplicatePair? Duplicate { get; init; }
+    [JsonIgnore] public RecycleKind Recycle { get; private init; }
+    [JsonIgnore] public DuplicatePair? Duplicate { get; private init; }
+    [JsonIgnore] public ScannedFile? ReviewedFile { get; private init; }
+
+    public static Change ForDuplicate(DuplicatePair pair) =>
+        new(pair.Copy.Path, null, pair.Copy.Length, pair.Copy.Modified) {
+            Recycle = RecycleKind.Duplicate,
+            Duplicate = pair
+        };
+
+    public static Change ForReview(ScannedFile file) =>
+        new(file.Path, null, file.Length, file.Modified) {
+            Recycle = RecycleKind.ReviewedFile,
+            ReviewedFile = file
+        };
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Recycled { get; init; }
 
     [JsonIgnore]
-    public bool IsRename => FilePlan.Paths.Equals(Path.GetDirectoryName(OriginalPath), Path.GetDirectoryName(NewPath));
+    public bool IsRename =>
+        FilePlan.PathComparer.Equals(Path.GetDirectoryName(OriginalPath), Path.GetDirectoryName(NewPath));
 
-    private bool IsCaseOnlyRename => OriginalPath != NewPath && FilePlan.Paths.Equals(OriginalPath, NewPath);
+    private bool IsCaseOnlyRename => OriginalPath != NewPath && FilePlan.PathComparer.Equals(OriginalPath, NewPath);
 
     [JsonIgnore]
     public string Description {
@@ -44,7 +66,7 @@ internal sealed record Change(
 
             var name = Path.GetFileName(OriginalPath);
 
-            if (Duplicate is not null) {
+            if (Recycle != RecycleKind.None) {
                 return $"Send “{name}” to the Recycle Bin";
             }
 
@@ -73,11 +95,11 @@ internal sealed record Change(
             .Contains(path, StringComparer.Ordinal)
         : Path.Exists(path);
 
-    public bool Matches(string path) {
+    public bool Matches(string path, FileAttributes excluded = FileAttributes.ReparsePoint) {
 
         var file = new FileInfo(path);
 
-        return file.Exists && !file.Attributes.HasFlag(FileAttributes.ReparsePoint) &&
+        return file.Exists && (file.Attributes & excluded) == 0 &&
                file.Length == Length && file.LastWriteTimeUtc.Ticks == Modified &&
                (!IsCaseOnlyRename || Exists(path));
     }
@@ -85,26 +107,28 @@ internal sealed record Change(
 
 internal sealed class FilePlan(FileAction action, string historyFolder, Action<string, Exception> error) {
 
-    internal static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
+    internal static readonly StringComparer PathComparer = StringComparer.OrdinalIgnoreCase;
 
     internal const FileAttributes
         Excluded = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint;
+
+    private static readonly string InstallFolder = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
 
     private static readonly string[] AppDataRoots = [
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)
     ];
 
-    private readonly HashSet<string> visited = new(Paths);
-    private readonly HashSet<string> reserved = new(Paths);
-    private readonly Dictionary<string, int> suffixes = new(Paths);
+    private readonly HashSet<string> visited = new(PathComparer);
+    private readonly HashSet<string> reserved = new(PathComparer);
+    private readonly Dictionary<string, int> suffixes = new(PathComparer);
     private readonly List<Change> changes = [];
     private string? moveTarget;
 
     public List<Change> Build(string[] paths) {
 
-        if (DuplicateRule.For(action) is not null) {
-            throw new ArgumentException("Duplicate removal requires a confirmed scan.");
+        if (action == FileAction.FreeUpSpace || DuplicateRule.For(action) is not null) {
+            throw new ArgumentException("Recycling files requires a confirmed scan.");
         }
 
         var folderOnly = action is FileAction.Move or FileAction.Clean;
@@ -113,10 +137,12 @@ internal sealed class FilePlan(FileAction action, string historyFolder, Action<s
             throw new ArgumentException("Choose one folder for this command.");
         }
 
-        foreach (var path in paths) {
+        // Check the entire selection before preparing any changes, including mixed selections.
+        var targets = Array.ConvertAll(paths, path => CheckUserPath(path, historyFolder));
+
+        foreach (var fullPath in targets) {
             try {
 
-                var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
                 var attributes = File.GetAttributes(fullPath);
 
                 if ((attributes & Excluded) != 0) {
@@ -130,13 +156,13 @@ internal sealed class FilePlan(FileAction action, string historyFolder, Action<s
                     Visit(new DirectoryInfo(fullPath), true);
                 } else if (folderOnly) {
                     throw new ArgumentException("This command requires a folder.");
-                } else if (!IsProtected(Path.GetDirectoryName(fullPath)!, historyFolder)) {
+                } else {
                     AddFile(new FileInfo(fullPath));
                 }
 
             } catch (Exception ex) {
 
-                error(path, ex);
+                error(fullPath, ex);
             }
         }
 
@@ -145,16 +171,25 @@ internal sealed class FilePlan(FileAction action, string historyFolder, Action<s
 
     // MSIX can redirect newly created items, including folders recreated during undo.
     // This restriction applies to user targets only. UndoHistory writes its own app data.
-    internal static void CheckUserPath(string path) {
+    internal static string CheckUserPath(string path, string historyFolder) {
 
         var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
-        if (AppDataRoots.Any(root => root.Length > 0 && (Paths.Equals(fullPath, root) ||
-                                                         fullPath.StartsWith(root + Path.DirectorySeparatorChar,
-                                                             StringComparison.OrdinalIgnoreCase)))) {
+        if (AppDataRoots.Any(root => Inside(fullPath, root))) {
             throw new IOException(
                 "Choose a location outside Local or Roaming AppData. Windows can redirect changes there.");
         }
+
+        if (Inside(fullPath, InstallFolder) || Inside(fullPath, historyFolder)) {
+            throw new IOException($"Choose a location outside the app and its history. {fullPath}");
+        }
+
+        return fullPath;
+
+        static bool Inside(string target, string root) =>
+            root.Length > 0 && target.StartsWith(root, StringComparison.OrdinalIgnoreCase) &&
+            (target.Length == root.Length || Path.EndsInDirectorySeparator(root) ||
+             target[root.Length] == Path.DirectorySeparatorChar);
     }
 
     internal static void CheckParents(string path) {
@@ -167,9 +202,9 @@ internal sealed class FilePlan(FileAction action, string historyFolder, Action<s
     }
 
     internal static bool IsProtected(string folder, string historyFolder) =>
-        Paths.Equals(folder, historyFolder) ||
-        AppDataRoots.Contains(folder, Paths) ||
-        Paths.Equals(folder, Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory));
+        PathComparer.Equals(folder, historyFolder) ||
+        AppDataRoots.Contains(folder, PathComparer) ||
+        PathComparer.Equals(folder, InstallFolder);
 
     private void Visit(DirectoryInfo directory, bool root) {
 
@@ -177,8 +212,15 @@ internal sealed class FilePlan(FileAction action, string historyFolder, Action<s
             return;
         }
 
-        var entries = directory.GetFileSystemInfos();
-        Array.Sort(entries, (left, right) => Paths.Compare(left.Name, right.Name));
+        // Cleanup only needs directories. Moves also ignore files already at the destination.
+        var entries = action == FileAction.Clean || root && action == FileAction.Move
+            ? directory.EnumerateDirectories()
+            : directory.EnumerateFileSystemInfos();
+
+        if (action != FileAction.Clean) {
+            // Number conflicting names in a consistent order.
+            entries = entries.OrderBy(entry => entry.Name, PathComparer);
+        }
 
         foreach (var entry in entries) {
             try {
@@ -189,7 +231,7 @@ internal sealed class FilePlan(FileAction action, string historyFolder, Action<s
 
                 if (entry is DirectoryInfo child) {
                     Visit(child, false);
-                } else if (action != FileAction.Clean && !(root && action == FileAction.Move)) {
+                } else {
                     AddFile((FileInfo)entry);
                 }
 
@@ -232,12 +274,12 @@ internal sealed class FilePlan(FileAction action, string historyFolder, Action<s
         // The whole batch is queued before the shell runs. Account for both existing and planned names.
         // Recheck the numeric suffix of an already formatted input so a new file cannot displace it.
         if (suffix > 0 && file.Name.StartsWith(stem + " (", StringComparison.OrdinalIgnoreCase) &&
-            Paths.Equals(folder, file.DirectoryName)) {
+            PathComparer.Equals(folder, file.DirectoryName)) {
             suffix = 0;
         }
 
         while (reserved.Contains(destination) || Path.Exists(destination)) {
-            if (Paths.Equals(file.FullName, destination)) {
+            if (PathComparer.Equals(file.FullName, destination)) {
                 if (action == FileAction.NormalizeExtensions) {
                     break;
                 }
@@ -262,12 +304,19 @@ internal sealed class FilePlan(FileAction action, string historyFolder, Action<s
 
         var prefix = action switch {
             FileAction.CreatedFirst or FileAction.ModifiedFirst =>
-                Path.GetFileNameWithoutExtension(file.Name).Split(' ', 2)[0],
+                FirstWord(Path.GetFileNameWithoutExtension(file.Name)),
             FileAction.CreatedParent or FileAction.ModifiedParent => Path.GetFileName(file.DirectoryName),
             FileAction.CreatedFull or FileAction.ModifiedFull => null,
             _ => throw new ArgumentException("Unknown rename format.")
         };
 
         return string.IsNullOrEmpty(prefix) ? timestamp : $"{prefix} {timestamp}";
+
+        static string FirstWord(string name) {
+
+            var end = name.IndexOf(' ');
+
+            return end < 0 ? name : name[..end];
+        }
     }
 }

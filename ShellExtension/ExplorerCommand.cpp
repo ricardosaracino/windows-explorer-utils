@@ -11,12 +11,18 @@ using namespace Microsoft::WRL;
 
 static HMODULE module;
 
+enum class Scope {
+    Items,
+    Folders,
+    SingleFolder
+};
+
 struct Command {
     ULONG id;
     PCWSTR title;
     PCWSTR action;
     EXPCMDFLAGS flags = ECF_DEFAULT;
-    bool folderOnly = false;
+    Scope scope = Scope::Items;
 };
 
 // The Windows 11 flyout skips untitled separators. Make the disabled line the
@@ -34,27 +40,32 @@ static constexpr Command commands[] = {
     {6, L"Rename · Parent folder + modified time", L"ModifiedParent"},
     {7, L"Rename · Modified timestamp", L"ModifiedFull"},
     {8, divider, nullptr, ECF_ISSEPARATOR},
-    {13, L"Remove · Old duplicates by creation time", L"RemoveOldCreated", ECF_DEFAULT, true},
-    {14, L"Remove · New duplicates by creation time", L"RemoveNewCreated", ECF_DEFAULT, true},
-    {15, divider, nullptr, ECF_ISSEPARATOR, true},
-    {16, L"Remove · Old duplicates by modified time", L"RemoveOldModified", ECF_DEFAULT, true},
-    {17, L"Remove · New duplicates by modified time", L"RemoveNewModified", ECF_DEFAULT, true},
-    {18, divider, nullptr, ECF_ISSEPARATOR, true},
-    {9, L"Move files to current folder", L"Move", ECF_DEFAULT, true},
-    {10, L"Remove empty subdirectories", L"Clean", ECF_DEFAULT, true},
+    {13, L"Remove · Old duplicates by creation time", L"RemoveOldCreated", ECF_DEFAULT, Scope::Folders},
+    {14, L"Remove · New duplicates by creation time", L"RemoveNewCreated", ECF_DEFAULT, Scope::Folders},
+    {15, divider, nullptr, ECF_ISSEPARATOR, Scope::Folders},
+    {16, L"Remove · Old duplicates by modified time", L"RemoveOldModified", ECF_DEFAULT, Scope::Folders},
+    {17, L"Remove · New duplicates by modified time", L"RemoveNewModified", ECF_DEFAULT, Scope::Folders},
+    {18, divider, nullptr, ECF_ISSEPARATOR, Scope::Folders},
+    {9, L"Move files to current folder", L"Move", ECF_DEFAULT, Scope::SingleFolder},
+    {10, L"Remove empty subdirectories", L"Clean", ECF_DEFAULT, Scope::SingleFolder},
     {19, L"Normalize file extensions", L"NormalizeExtensions"},
+    {20, L"Free up space", L"FreeUpSpace", ECF_DEFAULT, Scope::Folders},
     {11, divider, nullptr, ECF_ISSEPARATOR},
     {12, L"Undo last operation", L"Undo"},
 };
 
-static std::wstring executablePath() {
-    std::wstring path(32768, L'\0');
-    const DWORD length = GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size()));
-    if (!length || length >= path.size()) {
-        return {};
-    }
-    path.resize(length);
-    return path.substr(0, path.rfind(L'\\') + 1) + L"ExplorerUtils.exe";
+static const std::wstring& executablePath() {
+    // Explorer requests the icon on each menu opening. Resolve the sibling executable once per module.
+    static const std::wstring executable = [] {
+        std::wstring path(32768, L'\0');
+        const DWORD length = GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size()));
+        if (!length || length >= path.size()) {
+            return std::wstring{};
+        }
+        path.resize(length);
+        return path.substr(0, path.rfind(L'\\') + 1) + L"ExplorerUtils.exe";
+    }();
+    return executable;
 }
 
 static HRESULT addPath(IShellItem* item, std::wstring& arguments) {
@@ -64,7 +75,7 @@ static HRESULT addPath(IShellItem* item, std::wstring& arguments) {
         return hr;
     }
     std::unique_ptr<WCHAR, decltype(&CoTaskMemFree)> path(raw, CoTaskMemFree);
-    if (!*raw || wcschr(raw, L'"')) {
+    if (!raw || !*raw || wcschr(raw, L'"')) {
         return E_INVALIDARG;
     }
     arguments += L" \"";
@@ -129,7 +140,7 @@ public:
         if (index) {
             return E_NOTIMPL;
         }
-        const auto path = executablePath();
+        const auto& path = executablePath();
         return path.empty() ? E_FAIL : SHStrDupW((path + L",0").c_str(), icon);
     } catch (const std::bad_alloc&) {
         return E_OUTOFMEMORY;
@@ -162,19 +173,23 @@ public:
             return E_FAIL;
         }
         if (count) {
-            const bool folderOnly = commands[index].folderOnly;
-            if (folderOnly && count != 1) {
+            const auto scope = commands[index].scope;
+            if (scope == Scope::SingleFolder && count != 1) {
                 return S_OK;
             }
-            // Explorer also marks browsable files such as ZIP archives as folders.
-            const SFGAOF mask = folderOnly ? SFGAO_FILESYSTEM | SFGAO_FOLDER | SFGAO_STREAM : SFGAO_FILESYSTEM;
+            const SFGAOF required = scope == Scope::Items ? SFGAO_FILESYSTEM : SFGAO_FILESYSTEM | SFGAO_FOLDER;
             SFGAOF attributes = 0;
-            HRESULT hr = items->GetAttributes(SIATTRIBFLAGS_AND, mask, &attributes);
-            if (FAILED(hr) || !(attributes & SFGAO_FILESYSTEM)) {
+            if (FAILED(items->GetAttributes(SIATTRIBFLAGS_AND, required, &attributes)) ||
+                (attributes & required) != required) {
                 return S_OK;
             }
-            if (folderOnly && (!(attributes & SFGAO_FOLDER) || (attributes & SFGAO_STREAM))) {
-                return S_OK;
+            // ZIPs can also have SFGAO_FOLDER. Reject a stream anywhere in a folder selection.
+            if (scope != Scope::Items) {
+                SFGAOF streams = 0;
+                if (FAILED(items->GetAttributes(SIATTRIBFLAGS_OR, SFGAO_STREAM, &streams)) ||
+                    (streams & SFGAO_STREAM)) {
+                    return S_OK;
+                }
             }
         }
         *state = (commands[index].flags & ECF_ISSEPARATOR) ? ECS_DISABLED : ECS_ENABLED;
@@ -185,7 +200,7 @@ public:
         if (!commands[index].action) {
             return E_NOTIMPL;
         }
-        const std::wstring exe = executablePath();
+        const auto& exe = executablePath();
         if (exe.empty()) {
             return E_FAIL;
         }
@@ -251,12 +266,17 @@ public:
         if (!results || (!fetched && count != 1)) {
             return E_POINTER;
         }
+        if (fetched) {
+            *fetched = 0;
+        }
         ULONG written = 0;
         while (written < count && next < std::size(commands)) {
             auto command = Make<ExplorerCommand>(next, site.Get());
             if (!command) {
+                next -= written;
                 while (written) {
                     results[--written]->Release();
+                    results[written] = nullptr;
                 }
                 return E_OUTOFMEMORY;
             }

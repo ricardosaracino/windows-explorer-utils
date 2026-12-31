@@ -2,17 +2,25 @@ namespace ExplorerUtils;
 
 internal sealed record OperationProgress(string Description, int Completed, int Total) {
     public int DuplicatesFound { get; init; }
+    public long DuplicateBytes { get; init; }
+    public string? ScanCounts { get; init; }
+    public int Percent => Total == 0 ? 100 : (int)(Completed * 100L / Total);
+
+    public string FileCount(int? checkedFiles = null) =>
+        $"{checkedFiles ?? Completed:N0} of {Total:N0} {(Total == 1 ? "file" : "files")}";
 }
 
 internal sealed class FileOperations(string historyFolder, Action<OperationProgress> report, bool shellUndo = true) {
 
     public Func<DuplicateSummary, bool>? ConfirmDuplicates { get; init; }
+    public Func<FolderScan, IReadOnlyList<string>, IReadOnlySet<string>?>? ReviewFiles { get; init; }
     public CancellationToken ScanCancellation { get; init; }
 
-    private readonly HashSet<string> refresh = new(FilePlan.Paths);
+    private readonly HashSet<string> refresh = new(FilePlan.PathComparer);
     private readonly List<string> errors = [];
     private int completed;
     private int total;
+    private long recycledDuplicateBytes;
     private string description = "Preparing files…";
 
     public IReadOnlyList<string> Run(FileAction action, string[] paths) {
@@ -22,40 +30,35 @@ internal sealed class FileOperations(string historyFolder, Action<OperationProgr
 
         try {
 
-            // Check the full selection before starting a batch, including mixed selections.
-            foreach (var path in paths) {
-                FilePlan.CheckUserPath(path);
-            }
+            switch (action) {
+                case FileAction.Undo:
+                    if (!history.UndoBatch(Restore)) {
+                        description = "There are no operations to undo.";
+                    }
 
-            if (action == FileAction.Undo) {
-                if (!history.UndoBatch(Restore)) {
-                    description = "There are no operations to undo.";
-                }
-            } else if (rule is not null) {
-                var finder = new DuplicateFinder(historyFolder, report, Error, ScanCancellation);
-                var scan = finder.Scan(rule, paths);
-                ScanCancellation.ThrowIfCancellationRequested();
-                // Review scan failures before deciding whether to recycle the verified matches.
-                var confirmed = ConfirmDuplicates?.Invoke(scan.Summary with { Errors = [.. errors] }) == true;
+                    break;
+                case FileAction.FreeUpSpace:
+                    ReviewAndRecycle(paths, history);
 
-                if (confirmed && scan.Changes.Count > 0 && !ScanCancellation.IsCancellationRequested) {
-                    ApplyBatch(action, scan.Changes, history);
-                } else {
-                    description = scan.Changes.Count == 0 ? "No duplicate files found." : "No files were changed.";
-                }
-            } else {
-                var changes = new FilePlan(action, historyFolder, Error).Build(paths);
-                ApplyBatch(action, changes, history);
+                    break;
+                case var _ when rule is not null:
+                    ReviewDuplicates(action, paths, rule, history);
+
+                    break;
+                default:
+                    var changes = new FilePlan(action, historyFolder, Error).Build(paths);
+                    ApplyBatch(action, changes, history);
+
+                    break;
             }
 
         } catch (OperationCanceledException) when (ScanCancellation.IsCancellationRequested) {
 
             description = "Scan cancelled. No files were changed.";
 
-        } catch (Exception ex) when (rule is not null && total == 0 && paths.Length == 1 &&
-                                     ex is FileNotFoundException or DirectoryNotFoundException) {
+        } catch (FileNotFoundException ex) when (ex.FileName is { } path) {
 
-            Error(paths[0], ex);
+            Error(path, ex);
 
         } catch (Exception ex) {
 
@@ -69,17 +72,78 @@ internal sealed class FileOperations(string historyFolder, Action<OperationProgr
                     : $"Sent {completed:N0} of {total:N0} duplicates to the Recycle Bin.";
             }
 
-            report(new OperationProgress(description, completed, total));
-
-            foreach (var folder in refresh.Where(Directory.Exists)) {
-                ShellInterop.Refresh(folder);
-            }
+            ReportProgress();
+            RefreshFolders();
         }
 
         return errors;
     }
 
-    private void ApplyBatch(FileAction action, List<Change> changes, UndoHistory history) {
+    private void ReviewDuplicates(FileAction action, string[] paths, DuplicateRule rule, UndoHistory history) {
+
+        var finder = new DuplicateFinder(historyFolder, report, Error, ScanCancellation);
+        var scan = finder.Scan(rule, paths);
+        ScanCancellation.ThrowIfCancellationRequested();
+        // Review scan failures before deciding whether to recycle the verified matches.
+        var confirmed = ConfirmDuplicates?.Invoke(scan.Summary with { Errors = [.. errors] }) == true;
+
+        if (confirmed && scan.Changes.Count > 0 && !ScanCancellation.IsCancellationRequested) {
+            ApplyBatch(action, scan.Changes, history);
+        } else {
+            description = scan.Changes.Count == 0 ? "No duplicate files found." : "No files were changed.";
+        }
+    }
+
+    private void ReviewAndRecycle(string[] paths, UndoHistory history) {
+
+        var scan = FolderScan.Collect(paths, historyFolder, Error, ScanCancellation, report);
+        var scanErrors = errors.Count;
+        description = "No files were changed.";
+
+        while (ReviewFiles?.Invoke(scan, [.. errors]) is { Count: > 0 } selected) {
+            ScanCancellation.ThrowIfCancellationRequested();
+            // Only snapshots from the original scan can be recycled, never directories or arbitrary paths.
+            var changes = scan.Files.Where(file => selected.Contains(file.Path)).Select(Change.ForReview).ToList();
+
+            if (changes.Count == 0) {
+                return;
+            }
+
+            var recycled = new HashSet<string>(changes.Count, StringComparer.Ordinal);
+            errors.RemoveRange(scanErrors, errors.Count - scanErrors);
+            completed = 0;
+
+            try {
+
+                ApplyBatch(FileAction.FreeUpSpace, changes, history, recycled);
+
+            } catch (Exception ex) {
+
+                // Windows can stop partway through a batch. Keep the other files available for review.
+                errors.Add(ex.Message);
+            }
+
+            scan.Files.RemoveAll(file => recycled.Contains(file.Path));
+            completed = recycled.Count;
+            description = total == 1
+                ? completed == 1 ? "Sent 1 file to the Recycle Bin." : "No files were recycled."
+                : $"Sent {completed:N0} of {total:N0} files to the Recycle Bin.";
+            ReportProgress();
+            RefreshFolders();
+        }
+    }
+
+    private void RefreshFolders() {
+
+        foreach (var folder in refresh.Where(Directory.Exists)) {
+            ShellInterop.Refresh(folder);
+        }
+
+        refresh.Clear();
+    }
+
+    private void ApplyBatch(FileAction action, List<Change> changes, UndoHistory history,
+        HashSet<string>? recycled = null) {
 
         total = changes.Count;
 
@@ -99,28 +163,39 @@ internal sealed class FileOperations(string historyFolder, Action<OperationProgr
 
             ShellBatch.Execute(action, changes, shellUndo, Start, change => {
 
+                recycled?.Add(change.OriginalPath);
                 record(change);
                 Changed(change);
                 completed++;
+
+                if (change.Recycle == RecycleKind.Duplicate) {
+                    recycledDuplicateBytes += change.Length;
+                }
             }, Error);
         });
     }
 
-    private void Error(string path, Exception ex) {
+    private void Error(string path, Exception ex) => errors.Add(FormatError(path, ex));
+
+    internal static string FormatError(string path, Exception ex) {
 
         // The Shell may return a COM error for the same missing file or directory.
         var reason = ex is FileNotFoundException or DirectoryNotFoundException ||
                      (uint)ex.HResult is 0x80070002 or 0x80070003
             ? "Item not found. It may have been renamed, moved or deleted."
             : ex.Message;
-        errors.Add($"{path}{Environment.NewLine}{reason}");
+
+        return $"{path}{Environment.NewLine}{reason}";
     }
 
     private void Start(Change change) {
 
         description = change.Description;
-        report(new OperationProgress(description, completed, total));
+        ReportProgress();
     }
+
+    private void ReportProgress() =>
+        report(new OperationProgress(description, completed, total) { DuplicateBytes = recycledDuplicateBytes });
 
     private void Changed(Change change) {
 
@@ -141,7 +216,7 @@ internal sealed class FileOperations(string historyFolder, Action<OperationProgr
             try {
 
                 description = $"Check folder “{Path.GetFileName(folder)}”";
-                report(new OperationProgress(description, completed, total));
+                ReportProgress();
 
                 FilePlan.CheckParents(folder);
 
@@ -193,13 +268,13 @@ internal sealed class FileOperations(string historyFolder, Action<OperationProgr
 
         try {
 
-            FilePlan.CheckUserPath(original);
+            FilePlan.CheckUserPath(original, historyFolder);
             FilePlan.CheckParents(original);
 
             if (change.NewPath is null) {
                 Directory.CreateDirectory(original);
             } else {
-                FilePlan.CheckUserPath(change.NewPath);
+                FilePlan.CheckUserPath(change.NewPath, historyFolder);
                 FilePlan.CheckParents(change.NewPath);
 
                 // Explorer Ctrl+Z may have already reverted this entry.

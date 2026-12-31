@@ -32,17 +32,13 @@ internal sealed class UndoHistory(string folder) {
         }
     }
 
-    private sealed class BatchWriter(string path) : IDisposable {
+    private sealed class BatchLog(string path) : StreamWriter(
+        File.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
 
-        private readonly StreamWriter writer =
-            new(File.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
-                AutoFlush = true
-            };
-
-        public void Append(Change change) => writer.WriteLine(JsonSerializer.Serialize(change));
-
-        public void Dispose() => writer.Dispose();
+        public void Append(Change change) => WriteLine(JsonSerializer.Serialize(change));
     }
+
+    private string BatchPath(long ticks) => Path.Combine(folder, $"Batch-{ticks:D19}-{Guid.NewGuid():N}.jsonl");
 
     private IEnumerable<string> Batches() =>
         new DirectoryInfo(folder).EnumerateFiles("Batch-*.jsonl")
@@ -103,17 +99,17 @@ internal sealed class UndoHistory(string folder) {
             ticks = Math.Max(ticks, previous + 1);
         }
 
-        return Path.Combine(folder, $"Batch-{ticks:D19}-{Guid.NewGuid():N}.jsonl");
+        return BatchPath(ticks);
     }
 
     public void RecordBatch(Action<Action<Change>> run) {
 
-        var path = Path.Combine(folder, $"Batch-{DateTime.UtcNow.Ticks:D19}-{Guid.NewGuid():N}.jsonl");
+        var path = BatchPath(DateTime.UtcNow.Ticks);
         FilePlan.CheckParents(path);
         Directory.CreateDirectory(folder);
 
         // Flush each success to a unique, recoverable record while this batch is running.
-        var writer = new BatchWriter(path);
+        var writer = new BatchLog(path) { AutoFlush = true };
 
         try {
 
