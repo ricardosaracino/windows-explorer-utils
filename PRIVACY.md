@@ -1,6 +1,6 @@
-# Explorer Utils privacy policy
+# Explorer Utils Privacy Policy
 
-Effective December 18, 2026
+Effective: 2026-12-18
 
 Explorer Utils runs on your Windows PC. It requires no account and has no advertising, analytics, or built-in crash reporting. The app does not send your files, filenames, or usage data to the developer.
 

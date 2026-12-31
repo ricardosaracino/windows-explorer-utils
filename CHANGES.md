@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Technical Changes
+
+- Align README navigation and privacy formatting. Add [agent instructions](AGENTS.md#start-here) for Explorer commands, file operations and cleanup checks.
+
 ## [1.2.1.0] - Draft
 
 ### Added

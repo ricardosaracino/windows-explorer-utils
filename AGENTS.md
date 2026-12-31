@@ -1,6 +1,20 @@
-# Explorer Utils for Windows
+# Agent instructions for Explorer Utils
 
-Run the applicable checks below after every edit. Work from the repository root in PowerShell. Limit formatting to files you changed and preserve unrelated edits.
+## Start here
+
+[README](README.md) · [Privacy policy](PRIVACY.md) · [License](LICENSE) · [Changelog](CHANGES.md)
+
+Run `git status --short` and review the relevant diff before editing. Preserve unrelated changes.
+
+| Task            | Where to start                                                                                                                                                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Explorer menu   | Match [native commands](ShellExtension/ExplorerCommand.cpp) to [argument handling](Program.cs) and [batch selection](ShellBatch.cs). Check single and multiple selections.                                                     |
+| File operations | Follow [planning](FilePlan.cs), [execution](FileOperations.cs) and [undo](UndoHistory.cs). For cleanup, compare [folder scans](FolderScan.cs), [duplicate detection](DuplicateFinder.cs) and [space preview](SpacePreview.cs). |
+| Verification    | Use [build and test](#build-and-test) with a disposable folder tree. Check nested selections, name conflicts, excluded rows and cancellation before testing undo.                                                              |
+
+## Project scope
+
+Run the applicable checks below after every edit. Work from the repository root in PowerShell. Limit formatting to files you changed.
 
 ## Before editing
 
@@ -53,7 +67,13 @@ When regenerating a release, review the [Store images](docs/store/LISTING.md#lis
 
 Fix issues introduced by the change, rerun affected checks, and review the diff. Never weaken rules to get a passing result. Report passes, failures, and skipped checks with reasons. If Windows tools are unavailable, complete the independent checks and identify what remains unverified.
 
-## Commit Messages
+## Documentation and handoff
+
+- Keep the README introduction and navigation above the detailed sections. Preserve section anchors, examples and third-party notices.
+- Check relative links, heading targets and the final diff. Keep policy wording and licensing terms intact during layout changes.
+- Summarize the change, checks run, remaining risks and next step if work is unfinished. Record the selection type, file count and whether recycling and undo were exercised.
+
+## Commit messages
 
 - Never create or amend a Git commit.
 - Leave all changes uncommitted for manual review.
@@ -107,13 +127,13 @@ Maintain two changelog files in the project root.
 - Document required migration or upgrade steps.
 - Use descriptive Markdown bullet points.
 - Group changes under the following headings, omitting empty sections.
-    - `### Added`
-    - `### Improved`
-    - `### Fixed`
-    - `### Removed`
-    - `### Security`
-    - `### Breaking Changes`
-    - `### Technical Changes`
+  - `### Added`
+  - `### Improved`
+  - `### Fixed`
+  - `### Removed`
+  - `### Security`
+  - `### Breaking Changes`
+  - `### Technical Changes`
 - Format entries for direct use in GitHub Releases.
 
 ### Store release notes (CHANGES_STORE.md)
@@ -131,17 +151,17 @@ Maintain two changelog files in the project root.
 ### Store-specific requirements
 
 - **Google Play**
-    - Maximum 500 Unicode characters per language.
-    - Include the appropriate Play Console locale tags on separate lines.
-    - Avoid promotional language.
+  - Maximum 500 Unicode characters per language.
+  - Include the appropriate Play Console locale tags on separate lines.
+  - Avoid promotional language.
 
 - **Chrome Web Store**
-    - Provide a short version heading and concise bullet points.
-    - Preserve the existing store listing description.
+  - Provide a short version heading and concise bullet points.
+  - Preserve the existing store listing description.
 
 - **Microsoft Store**
-    - Maximum 1,500 characters for the What's New section.
-    - Leave the section blank for the first submission.
+  - Maximum 1,500 characters for the What's New section.
+  - Leave the section blank for the first submission.
 
 ### Store release versions
 

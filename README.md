@@ -2,9 +2,9 @@
 
 Right-click files, folders, or empty space in Windows 11 File Explorer and choose **Explorer Utils**. Rename files by date, normalize extensions, find exact duplicates, or review large files before recycling them.
 
-**[Get Explorer Utils from the Microsoft Store](https://apps.microsoft.com/detail/9nf62kgmrwg2)**
+**[Get Explorer Utils from the Microsoft Store](https://apps.microsoft.com/detail/9nf62kgmrwg2)** · [Commands](#choose-what-to-change) · [Free up space](#free-up-space) · [Duplicates](#remove-duplicates) · [Undo](#undo) · [Install from source](#install-from-source) · [Development](#development) · [Store build](#microsoft-store-build)
 
-[Commands](#choose-what-to-change) · [Free up space](#free-up-space) · [Duplicates](#remove-duplicates) · [Undo](#undo) · [Install from source](#install-from-source) · [Development](#development) · [Changelog](CHANGES.md) · [Privacy](PRIVACY.md)
+[Privacy policy](PRIVACY.md) · [MIT license](LICENSE) · [Agent guide](AGENTS.md) · [Changelog](CHANGES.md)
 
 ![Explorer Utils folder commands beside the Free up space preview with 3 of 4 matching files selected for recycling](docs/store/01-folder-commands.png)
 
@@ -13,7 +13,7 @@ Right-click files, folders, or empty space in Windows 11 File Explorer and choos
 **Duplicate removal and Free up space wait for you to choose Delete.** [Renaming](#rename-formats), [normalizing extensions](#normalize-file-extensions), [moving files, removing empty folders](#organize-a-folder) and [Undo](#undo) start immediately. Try them on a folder of sample files first.
 
 | Where you right-click               | Date renames and extension normalization    | Duplicates and Free up space     | Move and cleanup |
-|-------------------------------------|---------------------------------------------|----------------------------------|------------------|
+| ----------------------------------- | ------------------------------------------- | -------------------------------- | ---------------- |
 | Files or a mix of files and folders | Selected files and folder trees             | Hidden                           | Hidden           |
 | One folder                          | Files in that folder and its subfolders     | Include subfolders               | Available        |
 | Multiple folders                    | Files throughout each selected folder tree  | One scan across all folder trees | Hidden           |
@@ -30,7 +30,7 @@ All six commands use `yyMMddHHmmssfff` for the local **creation time** or **last
 For example, take `Pictures\Summer Vacation.jpg` with a timestamp of December 10, 2026 at 05:13:00.123.
 
 | Format                    | Example result                 |
-|---------------------------|--------------------------------|
+| ------------------------- | ------------------------------ |
 | First word + timestamp    | `Summer 261210051300123.jpg`   |
 | Parent folder + timestamp | `Pictures 261210051300123.jpg` |
 | Timestamp                 | `261210051300123.jpg`          |
@@ -50,7 +50,7 @@ To keep JPEG photos together in Explorer, the command uses `.jpg` for `.jpg`, `.
 Select one or more folders, or right-click empty space in an open folder. Explorer Utils searches **all selected folders and their subfolders together**. A copy in one folder can match a file in another, even if the names or extensions differ. Selecting both a folder and its subfolder counts each file once. You review one combined result and can undo the whole batch.
 
 | Command                                  | Copy kept in each group    |
-|------------------------------------------|----------------------------|
+| ---------------------------------------- | -------------------------- |
 | Remove · Old duplicates by creation time | Latest creation time       |
 | Remove · New duplicates by creation time | Earliest creation time     |
 | Remove · Old duplicates by modified time | Latest modification time   |
@@ -81,7 +81,7 @@ Choose **Explorer Utils → Free up space** on one or more folders or the backgr
 The filters work together on one scan. Files start in order of size, largest first. Click a column heading to sort within each folder. A folder’s size includes all matches inside it. The total above the list counts only checked files. In the [example above](#explorer-utils), leaving `Family.mov` unchecked brings the selection down to 5.8 GB.
 
 | Action                                             | Result                                                                                                                                            |
-|----------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------|
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Click the checkbox beside **Name**                 | Clear all matching files, including collapsed branches. Click the empty box to select all matches. Files hidden by filters keep their selections. |
 | Click a row’s checkbox or press **Space**          | Toggle the file or folder. A minus means some files are checked. Clearing a folder also excludes files that later filters reveal.                 |
 | Click a folder arrow or use **Left** and **Right** | Collapse or expand the folder without changing the selection.                                                                                     |
@@ -183,8 +183,10 @@ The [listing copy and images](docs/store/LISTING.md) in `docs\store` are the ori
 
 For a release, follow the [submission guide](docs/store/SUBMISSION.md) to configure the reserved identity, build a verified `.msixupload` in `bin\Store\Submission`, and review the [Store change notes](CHANGES_STORE.md).
 
-## Credits and license
+<a id="credits-and-license"></a>
 
-Explorer Utils adapts [windows-file-utils](https://github.com/ricardosaracino/windows-file-utils) for the Windows 11 context menu. The original PowerShell utility keeps its own installation and undo history. The EditorConfig, Prettier, and clang-format settings come from [snap-copy-windows](https://github.com/ricardosaracino/snap-copy-windows).
+## License
 
-Copyright © 2026 Ricardo Saracino. Licensed under the [MIT License](LICENSE).
+[MIT License](LICENSE) · Copyright © 2026 Ricardo Saracino
+
+Explorer Utils adapts `windows-file-utils` for the Windows 11 context menu. The original PowerShell utility keeps its own installation and undo history. The EditorConfig, Prettier, and clang-format settings come from [snap-copy-windows](https://github.com/ricardosaracino/snap-copy-windows).
